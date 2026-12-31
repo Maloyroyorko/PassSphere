@@ -21,9 +21,18 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Change the master passphrase with fresh salt and key; old backups retain their former passphrase.
 - Optional Android strong-biometric unlock on API 30+ using a local authentication-bound Keystore key.
 
-## Downloads
+## Downloads — v0.4.0
 
-[GitHub Actions build artifacts](https://github.com/Maloyroyorko/PassSphere/actions) — select a successful run and download its desktop, Android, browser or Safari build artifact. Candidate packages are not production-signed.
+| Platform | Download |
+|---|---|
+| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.0/PassSphere-Setup-0.4.0.exe) |
+| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.0/PassSphere-0.4.0-Android.apk) |
+| macOS, Linux, browser extensions | [All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.0) |
+| File integrity | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.0/SHA256SUMS.txt) |
+
+[Release notes](release-notes/v0.4.0.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/52990441927)
+
+Development prerelease: desktop installers are unsigned; the APK is debug-signed.
 
 ## Clients and builds
 
