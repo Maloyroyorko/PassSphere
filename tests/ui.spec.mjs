@@ -60,3 +60,17 @@ test('create, save, lock, reopen, rotate and restore encrypted backup',async({pa
   await page.locator('#lockBtn').click();
   await expect(page.locator('#password')).toHaveValue('');
 });
+test('inactivity removes rendered vault contents and requires unlock again',async({page})=>{
+  await page.clock.install();
+  await page.goto(base);
+  await page.locator('#master').fill(old);
+  await page.locator('#confirm').fill(old);
+  await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#addBtn').click();
+  await page.locator('#title').fill('Unsaved synthetic secret');
+  await page.clock.fastForward(121000);
+  await expect(page.locator('#status')).toHaveText('Locked');
+  await expect(page.locator('#title')).toHaveValue('');
+  await expect(page.locator('#entries')).toBeEmpty();
+});

@@ -104,7 +104,7 @@ There is no live cross-device sync, automatic Android/browser API upload, linked
               local files / Google Drive sync provider
 ```
 
-The native desktop bridge exposes only folder selection, backup status, disabling backups and encrypted snapshot writing. Android uses a local asset allowlist, screenshot protection, no Internet permission and dedicated encrypted export and optional device biometric key bridges. For biometric unlock, first unlock with the master passphrase, choose Enable biometric unlock, re-enter the passphrase and authenticate using a strong enrolled biometric. Change of passphrase or restoring another backup disables the local enrollment. A device biometric change or Keystore reset may require the passphrase and re-enrollment. Physical-device validation is still required.
+The native desktop bridge exposes folder selection, backup status, disabling backups, encrypted snapshot writing and explicit encrypted Drive upload. Android uses a local asset allowlist, screenshot protection, no Internet permission and dedicated encrypted export and optional device biometric key bridges. For biometric unlock, first unlock with the master passphrase, choose Enable biometric unlock, re-enter the passphrase and authenticate using a strong enrolled biometric. Change of passphrase or restoring another backup disables the local enrollment. A device biometric change or Keystore reset may require the passphrase and re-enrollment. Physical-device validation is still required.
 
 ## Verification
 

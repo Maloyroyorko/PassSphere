@@ -45,7 +45,7 @@ async function authorize(c,openExternal){
   const response=await fetch(TOKEN,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...c,code,code_verifier:verifier,redirect_uri:redirect,grant_type:'authorization_code'})});
   if(!response.ok)throw Error('OAuth exchange failed');
   const result=await response.json();
-  if(typeof result.access_token!=='string'||result.access_token.length>8192||String(result.token_type).toLowerCase()!=='bearer'||(result.scope&&!result.scope.split(' ').includes(SCOPE)))throw Error('Invalid OAuth response');
+  if(typeof result.access_token!=='string'||result.access_token.length>8192||String(result.token_type).toLowerCase()!=='bearer'||(result.scope&&result.scope.trim()!==SCOPE))throw Error('Invalid OAuth response');
   return result.access_token;
 }
 async function upload(raw,token,request=fetch){

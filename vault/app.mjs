@@ -55,6 +55,7 @@ $('driveBtn').onclick=async()=>{
     notify(result==='saved'?'Encrypted snapshot uploaded to Google Drive.':result==='cancelled'?'Drive upload cancelled.':'Drive upload failed. Check the OAuth setup or use an encrypted file backup.');
   }catch{notify('Drive upload failed.');}
 };
+function expireBio(id,ticket){setTimeout(()=>{if(bioRequest?.id===id&&epoch===ticket){bioRequest=null;busy=false;if(!session)gate();notify('Biometric operation timed out. Use your passphrase.');}},120000);}
 function clearBio(){$('bioForm').reset();$('bioPanel').hidden=true;}
 function refreshBio(){
   const bridge=window.PassSphereAndroid;
@@ -82,7 +83,7 @@ $('bioForm').onsubmit=async e=>{
     await openVault(original,password);
     bytes=await deriveRawForDevice(password,salt);
     if(ticket!==epoch||!session)return;
-    const id=crypto.randomUUID();bioRequest={id,ticket,kind:'enable'};
+    const id=crypto.randomUUID();bioRequest={id,ticket,kind:'enable'};expireBio(id,ticket);
     window.PassSphereAndroid.enrollBiometric(id,salt,encodeDeviceKey(bytes));
   }catch{if(ticket===epoch){busy=false;failures++;retryAfter=Date.now()+Math.min(30000,1000*2**Math.min(failures,5));notify('Biometric setup failed. Verify your passphrase.');}}
   finally{bytes?.fill(0);}
@@ -91,7 +92,7 @@ $('bioUnlock').onclick=()=>{
   if(busy||session||pending||!stored||!window.PassSphereAndroid)return;
   if(Date.now()<retryAfter){notify('Wait before retrying.');return;}
   const id=crypto.randomUUID(),ticket=++epoch;
-  bioRequest={id,ticket,kind:'unlock',original:stored};busy=true;gate();
+  bioRequest={id,ticket,kind:'unlock',original:stored};expireBio(id,ticket);busy=true;gate();
   try{window.PassSphereAndroid.unlockBiometric(id,parseEnvelope(stored).salt);}
   catch{bioRequest=null;busy=false;gate();notify('Biometric unlock unavailable.');}
 };
@@ -169,8 +170,15 @@ $('restoreBtn').onclick=()=>{if(!busy)$('importFile').click();};
 $('importFile').onchange=async()=>{
   const file=$('importFile').files[0];$('importFile').value='';
   if(!file||busy||session)return;
-  try{if(file.size>MAX_FILE)throw Error('Too large');const raw=await file.text();pending=JSON.stringify(parseEnvelope(raw));gate();notify('Backup selected. Enter its master passphrase.');}
-  catch{pending=null;gate();notify('Invalid or unsupported backup file.');}
+  const ticket=++epoch;busy=true;gate();
+  try{
+    if(file.size>MAX_FILE)throw Error('Too large');
+    const raw=await file.text();
+    const parsed=JSON.stringify(parseEnvelope(raw));
+    if(ticket!==epoch||session)return;
+    pending=parsed;notify('Backup selected. Enter its master passphrase.');
+  }catch{if(ticket===epoch){pending=null;notify('Invalid or unsupported backup file.');}}
+  finally{if(ticket===epoch){busy=false;gate();}}
 };
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function button(label,fn){const b=node('button',label);b.type='button';b.onclick=fn;return b;}
