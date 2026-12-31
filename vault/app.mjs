@@ -1,8 +1,9 @@
-import {MAX_FILE,parseEnvelope,newSalt,derive,seal,openVault,generate} from './crypto.mjs';
+import {MAX_FILE,parseEnvelope,newSalt,derive,seal,openVault,generate,deriveRawForDevice,encodeDeviceKey,importDeviceKey,openWithKey} from './crypto.mjs';
+import {fillActive,safeOrigin} from './fill.mjs';
 const $=id=>document.getElementById(id);
 const keyName='passsphere.v1.encrypted';
 const fields=['title','username','category','password','url','notes'];
-let session=null, stored=null, pending=null, epoch=0, busy=false, editing=null, last=0, failures=0, retryAfter=0, storageOk=true;
+let session=null, stored=null, pending=null, epoch=0, busy=false, editing=null, last=0, failures=0, retryAfter=0, storageOk=true,bioRequest=null;
 const notify=message=>{$('notice').textContent=message;};
 function read(){try{return localStorage.getItem(keyName);}catch{storageOk=false;return null;}}
 stored=read();
@@ -13,18 +14,19 @@ function gate(){
   $('confirmWrap').hidden=!!(stored||pending);$('confirm').required=!(stored||pending);
   $('unlockBtn').textContent=pending?'Verify & restore':stored?'Unlock vault':'Create vault';
   $('unlockBtn').disabled=!storageOk||busy;
+  refreshBio();
 }
 function clearForm(){
   $('entryForm').reset();$('password').type='password';$('reveal').textContent='Show';$('editor').hidden=true;editing=null;
 }
 function lock(message='Vault locked.'){
-  epoch++;session=null;pending=null;busy=false;
+  epoch++;session=null;pending=null;busy=false;bioRequest=null;
   $('master').value='';$('confirm').value='';$('search').value='';$('importFile').value='';
-  clearForm();$('entries').replaceChildren();$('count').textContent='0';gate();notify(message);
+  clearForm();clearRotate();clearBio();$('entries').replaceChildren();$('count').textContent='0';gate();notify(message);
 }
 async function refreshBackup(){
   if(!window.PassSphereDesktop)return;
-  $('autoBackupBtn').hidden=false;
+  $('autoBackupBtn').hidden=false;$('driveBtn').hidden=false;
   try{$('autoBackupBtn').textContent='Auto backup: '+(await window.PassSphereDesktop.backupStatus()?'on':'off');}catch{$('autoBackupBtn').textContent='Auto backup: unavailable';}
 }
 async function automaticBackup(raw){
@@ -46,8 +48,87 @@ $('autoBackupBtn').onclick=async()=>{
     await refreshBackup();
   }catch{notify('Unable to change backup settings.');}
 };
+$('driveBtn').onclick=async()=>{
+  if(!session||busy||!stored||!window.PassSphereDesktop)return;
+  const raw=stored;
+  try{const result=await window.PassSphereDesktop.uploadDrive(raw);
+    notify(result==='saved'?'Encrypted snapshot uploaded to Google Drive.':result==='cancelled'?'Drive upload cancelled.':'Drive upload failed. Check the OAuth setup or use an encrypted file backup.');
+  }catch{notify('Drive upload failed.');}
+};
+function clearBio(){$('bioForm').reset();$('bioPanel').hidden=true;}
+function refreshBio(){
+  const bridge=window.PassSphereAndroid;
+  let available=false, enrolled=false;
+  try{available=!!bridge?.biometricAvailable();enrolled=available&&!!stored&&bridge.biometricEnabled(parseEnvelope(stored).salt);}catch{}
+  $('bioUnlock').hidden=!(enrolled&&!session&&!pending&&!busy);
+  $('bioEnable').hidden=!available;
+  $('bioEnable').textContent=enrolled?'Disable biometric unlock':'Enable biometric unlock';
+}
+$('bioEnable').onclick=()=>{
+  if(!session||busy)return;
+  const bridge=window.PassSphereAndroid;
+  if(bridge.biometricEnabled(session.salt)){
+    if(confirm('Disable device biometric unlock?')){bridge.disableBiometric();refreshBio();notify('Biometric unlock disabled.');}
+  }else{clearForm();clearRotate();clearBio();$('bioPanel').hidden=false;$('bioMaster').focus();}
+};
+$('closeBio').onclick=clearBio;
+$('bioForm').onsubmit=async e=>{
+  e.preventDefault();if(!session||busy||!window.PassSphereAndroid)return;
+  const password=$('bioMaster').value;$('bioForm').reset();
+  if(Date.now()<retryAfter){notify('Wait before retrying.');return;}
+  const ticket=epoch,salt=session.salt,original=stored;busy=true;
+  let bytes;
+  try{
+    await openVault(original,password);
+    bytes=await deriveRawForDevice(password,salt);
+    if(ticket!==epoch||!session)return;
+    const id=crypto.randomUUID();bioRequest={id,ticket,kind:'enable'};
+    window.PassSphereAndroid.enrollBiometric(id,salt,encodeDeviceKey(bytes));
+  }catch{if(ticket===epoch){busy=false;failures++;retryAfter=Date.now()+Math.min(30000,1000*2**Math.min(failures,5));notify('Biometric setup failed. Verify your passphrase.');}}
+  finally{bytes?.fill(0);}
+};
+$('bioUnlock').onclick=()=>{
+  if(busy||session||pending||!stored||!window.PassSphereAndroid)return;
+  if(Date.now()<retryAfter){notify('Wait before retrying.');return;}
+  const id=crypto.randomUUID(),ticket=++epoch;
+  bioRequest={id,ticket,kind:'unlock',original:stored};busy=true;gate();
+  try{window.PassSphereAndroid.unlockBiometric(id,parseEnvelope(stored).salt);}
+  catch{bioRequest=null;busy=false;gate();notify('Biometric unlock unavailable.');}
+};
+window.addEventListener('passsphere-biometric',async e=>{
+  const r=bioRequest,d=e.detail;if(!r||d?.id!==r.id||r.ticket!==epoch)return;
+  bioRequest=null;
+  try{
+    if(!d.ok)throw Error('Authentication failed');
+    if(r.kind==='enable'){clearBio();refreshBio();notify('Device biometric unlock enabled.');return;}
+    const key=await importDeviceKey(d.key);
+    const result=await openWithKey(r.original,key);
+    if(r.ticket!==epoch||document.hidden||read()!==r.original)return;
+    session=result;failures=0;retryAfter=0;showVault();notify('');
+  }catch{if(r.ticket===epoch)notify('Biometric operation failed. Use your master passphrase.');}
+  finally{if(r.ticket===epoch){busy=false;if(!session)gate();else refreshBio();}}
+});
+function clearRotate(){$('rotateForm').reset();$('rotatePanel').hidden=true;}
+$('rotateBtn').onclick=()=>{if(session&&!busy){clearForm();clearRotate();$('rotatePanel').hidden=false;$('oldMaster').focus();}};
+$('closeRotate').onclick=clearRotate;
+$('rotateForm').onsubmit=async e=>{
+  e.preventDefault();if(!session||busy)return;
+  const old=$('oldMaster').value,next=$('newMaster').value,confirm=$('newConfirm').value;
+  $('rotateForm').reset();
+  if(next.length<16||next!==confirm||next===old){notify('Choose a different matching passphrase of 16 or more characters.');return;}
+  if(Date.now()<retryAfter){notify('Wait before retrying.');return;}
+  const ticket=epoch,original=stored;busy=true;
+  try{
+    const verified=await openVault(original,old);
+    const salt=newSalt(),key=await derive(next,salt);
+    const raw=await seal(verified.items,key,salt);
+    if(ticket!==epoch||!session||Date.now()-last>=120000)return;
+    write(raw,original);window.PassSphereAndroid?.disableBiometric?.();lock('Passphrase changed. Unlock with the new passphrase.');void automaticBackup(raw);
+  }catch{if(ticket===epoch){failures++;retryAfter=Date.now()+Math.min(30000,1000*2**Math.min(failures,5));notify('Could not change the passphrase. No changes made.');}}
+  finally{if(ticket===epoch)busy=false;}
+};
 function showVault(){
-  $('gate').hidden=true;$('workspace').hidden=false;$('status').textContent='Unlocked';last=Date.now();render();refreshBackup();
+  $('gate').hidden=true;$('workspace').hidden=false;$('status').textContent='Unlocked';last=Date.now();render();refreshBackup();refreshBio();
 }
 function write(raw,expected){
   if(read()!==expected||!storageOk)throw Error('Vault changed in another window. Lock and reopen.');
@@ -68,7 +149,7 @@ $('unlockForm').addEventListener('submit',async e=>{
       if(candidate){
         if(original&&!window.confirm('Replace the local vault with this verified backup? Export the current vault first if needed.')){pending=null;notify('Restore cancelled.');return;}
         if(ticket!==epoch)return;
-        write(candidate,original);
+        write(candidate,original);window.PassSphereAndroid?.disableBiometric?.();
       }
     }else{
       if(password.length<16||password!==confirmation)throw Error('Choose a matching passphrase of 16 or more characters.');
@@ -101,9 +182,21 @@ function render(){
     const row=node('article',undefined,'entry'), info=node('div'), actions=node('div',undefined,'entry-actions');
     info.append(node('strong',item.title),node('small',[item.username,item.category].filter(Boolean).join(' · ')||'Private entry'));
     actions.append(button('Copy login',()=>copy(item.id,'username')),button('Copy password',()=>copy(item.id,'password')),button('Edit',()=>edit(item.id)),button('Delete',()=>remove(item.id)));
+    if((globalThis.browser||globalThis.chrome)?.scripting?.executeScript&&safeOrigin(item.url))actions.prepend(button('Fill current tab',()=>fill(id)));
     row.append(info,actions);list.append(row);
   }
   if(!list.childElementCount)list.append(node('div',query?'No matching entries.':'No entries yet. Create your first login.','empty'));
+}
+async function fill(id){
+  if(!session||busy)return;
+  const item=session.items.find(i=>i.id===id);
+  if(!item||!safeOrigin(item.url)||!item.password)return;
+  if(!confirm('Fill this entry only on the exact HTTPS origin '+safeOrigin(item.url)+'? The site can access values you fill.'))return;
+  if(!session)return;
+  try{
+    const ticket=epoch;const result=await fillActive(item,()=>!!session&&epoch===ticket);
+    notify(result==='filled'?'Filled selected fields. Review the form before submitting.':result==='origin'?'Active tab does not match this entry’s HTTPS origin.':'A supported same-origin login form was not found; use manual copy.');
+  }catch{notify('Autofill unavailable on this page. Use manual copy.');}
 }
 async function copy(id,field){
   const value=session?.items.find(i=>i.id===id)?.[field];
@@ -112,7 +205,7 @@ async function copy(id,field){
   catch{notify('Clipboard unavailable. Open the entry to copy manually.');}
 }
 function edit(id=null){
-  if(!session||busy)return;clearForm();editing=id;
+  if(!session||busy)return;clearForm();clearRotate();clearBio();editing=id;
   const item=session.items.find(i=>i.id===id);
   for(const f of fields)$(f).value=item?.[f]||'';
   $('editorTitle').textContent=id?'Edit entry':'New entry';$('editor').hidden=false;$('title').focus();
@@ -141,7 +234,7 @@ async function remove(id){
   if(await save(session.items.filter(i=>i.id!==id)))clearForm();
 }
 $('addBtn').onclick=()=>edit();$('closeEditor').onclick=clearForm;
-$('allBtn').onclick=()=>{clearForm();$('search').value='';render();};
+$('allBtn').onclick=()=>{clearForm();clearRotate();clearBio();$('search').value='';render();};
 $('search').oninput=render;$('lockBtn').onclick=()=>lock();
 $('generate').onclick=()=>{if(session)$('password').value=generate();};
 $('reveal').onclick=()=>{if(session){const p=$('password');p.type=p.type==='password'?'text':'password';$('reveal').textContent=p.type==='password'?'Show':'Hide';}};

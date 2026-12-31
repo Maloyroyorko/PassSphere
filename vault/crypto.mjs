@@ -14,7 +14,7 @@ function decode(s, length) {
 export function parseEnvelope(raw) {
   if(typeof raw!=='string' || raw.length>MAX_FILE) throw Error('Invalid vault size');
   const o=JSON.parse(raw);
-  if(!o || o.format!=='PassSphere' || o.version!==1 || o.kdf!=='PBKDF2-SHA256' || o.iterations!==ITERATIONS || o.cipher!=='AES-256-GCM') throw Error('Unsupported vault format');
+  if(!o || Object.keys(o).sort().join(',')!=='cipher,data,format,iterations,iv,kdf,salt,version' || o.format!=='PassSphere' || o.version!==1 || o.kdf!=='PBKDF2-SHA256' || o.iterations!==ITERATIONS || o.cipher!=='AES-256-GCM') throw Error('Unsupported vault format');
   decode(o.salt,16); decode(o.iv,12);
   if(decode(o.data).length<16) throw Error('Invalid ciphertext');
   return {format:o.format,version:o.version,kdf:o.kdf,iterations:o.iterations,cipher:o.cipher,salt:o.salt,iv:o.iv,data:o.data};
@@ -28,6 +28,20 @@ export async function derive(password,salt) {
     const base=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveKey']);
     return await crypto.subtle.deriveKey({name:'PBKDF2',salt:decode(salt,16),iterations:ITERATIONS,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   } finally { bytes.fill(0); }
+}
+export async function deriveRawForDevice(password,salt){
+  if(typeof password!=='string'||password.length<1||password.length>1024)throw Error('Invalid password length');
+  const bytes=enc.encode(password);
+  try{
+    const base=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:decode(salt,16),iterations:ITERATIONS,hash:'SHA-256'},base,256));
+  }finally{bytes.fill(0);}
+}
+export function encodeDeviceKey(bytes){if(bytes.length!==32)throw Error('Invalid key');return encode(bytes);}
+export async function importDeviceKey(encoded){
+  const bytes=decode(encoded,32);
+  try{return await crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['encrypt','decrypt']);}
+  finally{bytes.fill(0);}
 }
 export function newSalt(){return encode(random(16));}
 export function validateItems(items) {
@@ -57,6 +71,10 @@ export async function seal(items,key,salt) {
 export async function openVault(raw,password){
   const o=parseEnvelope(raw);
   const key=await derive(password,o.salt);
+  return openWithKey(raw,key);
+}
+export async function openWithKey(raw,key){
+  const o=parseEnvelope(raw);
   const plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(o.iv,12),additionalData:aad(o),tagLength:128},key,decode(o.data)));
   try {return {key,salt:o.salt,items:validateItems(JSON.parse(dec.decode(plain)))};} finally {plain.fill(0);}
 }

@@ -1,6 +1,20 @@
 package com.passsphere.app;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.Build;
+import android.os.CancellationSignal;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import java.security.KeyStore;
+import java.util.Arrays;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -16,10 +30,93 @@ import java.util.Set;
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://appassets.androidplatform.net";
     private static final int IMPORT=101, EXPORT=102, MAX=2000000;
-    private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs"));
+    private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs"));
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private String pendingExport;
+    private static final String BIO_ALIAS="PassSphere.biometric.v1";
+    private boolean bioPending;
+    private CancellationSignal bioCancel;
+    private SharedPreferences bioPrefs(){return getSharedPreferences("passsphere.biometric",MODE_PRIVATE);}
+    private boolean biometricsAvailable(){
+        if(Build.VERSION.SDK_INT<30)return false;
+        BiometricManager manager=getSystemService(BiometricManager.class);
+        return manager!=null&&manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)==BiometricManager.BIOMETRIC_SUCCESS;
+    }
+    private static KeyStore keyStore() throws Exception{
+        KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);return store;
+    }
+    private void clearBiometric(){
+        bioPrefs().edit().clear().commit();
+        try{keyStore().deleteEntry(BIO_ALIAS);}catch(Exception ignored){}
+    }
+    private boolean validBioId(String id){return id!=null&&id.matches("[0-9a-f-]{36}");}
+    private boolean validBioSalt(String salt){return salt!=null&&salt.matches("[A-Za-z0-9+/]{22}==");}
+    private void bioResponse(String id,boolean ok,String key){
+        try{
+            JSONObject detail=new JSONObject();detail.put("id",id);detail.put("ok",ok);
+            if(key!=null)detail.put("key",key);
+            if(web!=null)web.evaluateJavascript("window.dispatchEvent(new CustomEvent('passsphere-biometric',{detail:"+detail.toString()+"}))",null);
+        }catch(Exception ignored){}
+    }
+    private void authenticateBio(String id,String salt,byte[] raw,boolean enroll){
+        if(Build.VERSION.SDK_INT<30||!biometricsAvailable()||bioPending||!validBioId(id)||!validBioSalt(salt)){
+            if(raw!=null)Arrays.fill(raw,(byte)0);bioResponse(id,false,null);return;
+        }
+        bioPending=true;
+        try{
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+            if(enroll){
+                clearBiometric();
+                KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+                generator.init(new KeyGenParameterSpec.Builder(BIO_ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).setUserAuthenticationRequired(true)
+                    .setUserAuthenticationParameters(0,KeyProperties.AUTH_BIOMETRIC_STRONG)
+                    .setInvalidatedByBiometricEnrollment(true).build());
+                cipher.init(Cipher.ENCRYPT_MODE,generator.generateKey());
+            }else{
+                if(!salt.equals(bioPrefs().getString("salt","")))throw new IllegalStateException();
+                SecretKey key=(SecretKey)keyStore().getKey(BIO_ALIAS,null);
+                byte[] iv=Base64.decode(bioPrefs().getString("iv",""),Base64.NO_WRAP);
+                if(key==null||iv.length!=12)throw new IllegalStateException();
+                cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,iv));
+            }
+            cipher.updateAAD(salt.getBytes(StandardCharsets.UTF_8));
+            bioCancel=new CancellationSignal();
+            BiometricPrompt prompt=new BiometricPrompt.Builder(this)
+                .setTitle(enroll?"Enable PassSphere biometric unlock":"Unlock PassSphere")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setNegativeButton("Use passphrase",getMainExecutor(),(dialog,which)->{})
+                .build();
+            prompt.authenticate(new BiometricPrompt.CryptoObject(cipher),bioCancel,getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
+                @Override public void onAuthenticationError(int code,CharSequence error){
+                    if(enroll)clearBiometric();if(raw!=null)Arrays.fill(raw,(byte)0);
+                    bioPending=false;bioCancel=null;bioResponse(id,false,null);
+                }
+                @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){
+                    byte[] plain=null;
+                    try{
+                        Cipher authenticated=result.getCryptoObject().getCipher();
+                        if(enroll){
+                            byte[] wrapped=authenticated.doFinal(raw);
+                            boolean saved=bioPrefs().edit().putString("salt",salt).putString("iv",Base64.encodeToString(authenticated.getIV(),Base64.NO_WRAP)).putString("wrapped",Base64.encodeToString(wrapped,Base64.NO_WRAP)).commit();
+                            Arrays.fill(wrapped,(byte)0);
+                            if(!saved)throw new IllegalStateException();
+                            bioResponse(id,true,null);
+                        }else{
+                            byte[] wrapped=Base64.decode(bioPrefs().getString("wrapped",""),Base64.NO_WRAP);
+                            if(wrapped.length!=48)throw new IllegalStateException();
+                            plain=authenticated.doFinal(wrapped);
+                            if(plain.length!=32)throw new IllegalStateException();
+                            bioResponse(id,true,Base64.encodeToString(plain,Base64.NO_WRAP));
+                        }
+                    }catch(Exception e){if(enroll)clearBiometric();bioResponse(id,false,null);}
+                    finally{if(raw!=null)Arrays.fill(raw,(byte)0);if(plain!=null)Arrays.fill(plain,(byte)0);bioPending=false;bioCancel=null;}
+                }
+            });
+        }catch(Exception e){if(raw!=null)Arrays.fill(raw,(byte)0);if(enroll)clearBiometric();bioPending=false;bioCancel=null;bioResponse(id,false,null);}
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -61,6 +158,22 @@ public final class MainActivity extends Activity {
         web.loadUrl(ORIGIN+"/assets/index.html");
     }
     public final class BackupBridge {
+        @JavascriptInterface public boolean biometricAvailable(){return biometricsAvailable();}
+        @JavascriptInterface public boolean biometricEnabled(String salt){
+            return validBioSalt(salt)&&biometricsAvailable()&&salt.equals(bioPrefs().getString("salt",""))&&bioPrefs().contains("wrapped");
+        }
+        @JavascriptInterface public void disableBiometric(){runOnUiThread(()->{if(bioCancel!=null)bioCancel.cancel();clearBiometric();});}
+        @JavascriptInterface public void enrollBiometric(String id,String salt,String encoded){
+            if(!validBioId(id)||!validBioSalt(salt)||encoded==null||!encoded.matches("[A-Za-z0-9+/]{43}="))return;
+            byte[] raw;
+            try{raw=Base64.decode(encoded,Base64.NO_WRAP);}catch(Exception e){return;}
+            if(raw.length!=32){Arrays.fill(raw,(byte)0);return;}
+            runOnUiThread(()->authenticateBio(id,salt,raw,true));
+        }
+        @JavascriptInterface public void unlockBiometric(String id,String salt){
+            if(!validBioId(id)||!validBioSalt(salt))return;
+            runOnUiThread(()->authenticateBio(id,salt,null,false));
+        }
         @JavascriptInterface public void exportEncrypted(String raw){
             if(raw==null||raw.length()>MAX)return;
             try{
@@ -96,5 +209,5 @@ public final class MainActivity extends Activity {
     }
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
     @Override protected void onPause(){if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('passsphere-lock'))",null);super.onPause();}
-    @Override protected void onDestroy(){pendingExport=null;if(fileCallback!=null)fileCallback.onReceiveValue(null);if(web!=null){web.removeJavascriptInterface("PassSphereAndroid");web.destroy();}super.onDestroy();}
+    @Override protected void onDestroy(){if(bioCancel!=null)bioCancel.cancel();pendingExport=null;if(fileCallback!=null)fileCallback.onReceiveValue(null);if(web!=null){web.removeJavascriptInterface("PassSphereAndroid");web.destroy();web=null;}super.onDestroy();}
 }

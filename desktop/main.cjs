@@ -1,9 +1,10 @@
-const {app,BrowserWindow,powerMonitor,session,dialog,ipcMain}=require('electron');
+const {app,BrowserWindow,powerMonitor,session,dialog,ipcMain,shell}=require('electron');
 const path=require('node:path');
 const fs=require('node:fs/promises');
 const {randomUUID}=require('node:crypto');
 app.enableSandbox();
-let win, backupFolder=null;
+let win, backupFolder=null, driveBusy=false;
+const drive=require('./drive.cjs');
 const settings=()=>path.join(app.getPath('userData'),'backup-folder.json');
 const trusted=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 function validateEnvelope(raw){
@@ -30,6 +31,31 @@ async function registerBackup(){
   ipcMain.handle('backup:disable',async e=>{
     if(!trusted(e))return false;
     await fs.rm(settings(),{force:true});backupFolder=null;return true;
+  });
+  ipcMain.handle('drive:upload',async(e,raw)=>{
+    if(!trusted(e)||!validateEnvelope(raw)||driveBusy)return 'failed';
+    driveBusy=true;
+    try{
+      const agreed=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Continue'],defaultId:0,cancelId:0,title:'Google Drive backup',message:'Upload one encrypted snapshot to your Google Drive?',detail:'Choose your Desktop OAuth client JSON, then approve access in your system browser. PassSphere requests access only to files it creates.'});
+      if(agreed.response!==1)return 'cancelled';
+      const chosen=await dialog.showOpenDialog(win,{title:'Select Google Desktop OAuth client JSON',properties:['openFile'],filters:[{name:'OAuth client JSON',extensions:['json']}]});
+      if(chosen.canceled||!chosen.filePaths[0])return 'cancelled';
+      const file=await fs.open(chosen.filePaths[0],'r');
+      let config;
+      try{
+        const stat=await file.stat();
+        if(!stat.isFile()||stat.size>65536)return 'failed';
+        const buf=Buffer.alloc(65537);
+        const {bytesRead}=await file.read(buf,0,buf.length,0);
+        if(bytesRead>65536)return 'failed';
+        config=drive.credentials(buf.subarray(0,bytesRead).toString('utf8'));
+        buf.fill(0);
+      }finally{await file.close();}
+      const token=await drive.authorize(config,url=>shell.openExternal(url));
+      await drive.upload(raw,token);
+      return 'saved';
+    }catch{return 'failed';}
+    finally{driveBusy=false;}
   });
   ipcMain.handle('backup:write',async(e,raw)=>{
     if(!trusted(e)||!validateEnvelope(raw))return 'failed';

@@ -4,7 +4,7 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development preview (0.1.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.2.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Features
 
@@ -17,7 +17,13 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Desktop opt-in automatic versioned backups to a chosen folder (including a locally synced Google Drive folder).
 - Android system document picker for encrypted backup export and restore, including compatible cloud document providers when installed.
 - Minimal light/dark UI using the OS preference; no external assets, analytics, password capture, remote scripts, or broad website access.
-- Browser extension vaults require explicit copy; they do not read website passwords or inject content scripts.
+- Browser extensions support opt-in, exact HTTPS origin autofill for simple same-origin POST login forms, with no credential capture, background page monitoring, or automatic submission.
+- Change the master passphrase with fresh salt and key; old backups retain their former passphrase.
+- Optional Android strong-biometric unlock on API 30+ using a local authentication-bound Keystore key.
+
+## Downloads
+
+[GitHub Actions build artifacts](https://github.com/Maloyroyorko/PassSphere/actions) — select a successful run and download its desktop, Android, browser or Safari build artifact. Candidate packages are not production-signed.
 
 ## Clients and builds
 
@@ -27,7 +33,7 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 | Chrome, Edge, Brave, Opera, Vivaldi | Chromium MV3 package; unpacked developer installation |
 | Firefox | Firefox MV3 package; temporary developer installation |
 | Android | Android Gradle project; unsigned development/release build configuration |
-| Safari | Conversion required using Apple's Web Extension converter/Xcode; not yet tested or packaged |
+| Safari | Xcode conversion script and hosted packaging job; signing and Safari installation require verification |
 
 Other browsers and mobile browsers are not guaranteed to accept these packages. Browser-store distribution requires signing/review where applicable.
 
@@ -52,9 +58,9 @@ npm run build:extensions
 
 - Chromium: open the browser's extensions management page, enable developer mode, select Load unpacked, and select `dist/chromium`.
 - Firefox: open `about:debugging#/runtime/this-firefox`, Load Temporary Add-on, then choose `dist/firefox/manifest.json`.
-- Safari: use the Chromium package as the source for Apple's conversion workflow. A native Apple project, platform testing and signing are still required.
+- Safari: run `bash scripts/safari.sh` on macOS with Xcode. Open the generated project in `dist/safari` and sign/build using your Apple team. Platform testing and distribution signing are required.
 
-Each browser profile has its own encrypted vault. Closing the popup discards the unlocked session; opening it again requires the passphrase. No permissions to read browsing history or website contents are requested.
+Each browser profile has its own encrypted vault. Closing the popup discards the unlocked session; opening it again requires the passphrase. Only clipboard write, active tab and scripting permissions are requested. Autofill requires a user click, exact saved HTTPS origin, a single visible password field and username/email field in a same-origin POST form; arbitrary pages, iframe forms, and automatic submission are excluded. Websites can access values you explicitly fill.
 
 ### Android
 
@@ -76,7 +82,9 @@ The debug APK is produced under `android/app/build/outputs/apk/debug/`. Keep And
 4. In a browser, export the encrypted snapshot, then upload it with Google Drive. Use a browser download setting that asks where to save if you want to choose a synced folder.
 5. To restore, lock the vault, select **Restore encrypted backup**, choose the file, and enter that backup's master passphrase. If a local vault exists, replacement requires explicit confirmation after successful decryption.
 
-There is no direct Google OAuth/API sync, automatic Android/browser upload, linked cross-device session, merge, or rollback protection in this preview. Backups are snapshots. Every device retains its own vault; transfer explicitly. Old snapshots retain the old data and may be recoverable by anyone who has the corresponding passphrase. Losing the master passphrase means losing access.
+The desktop also supports **Upload to Google Drive** for a user-authorized encrypted snapshot through Google OAuth. Setup: enable Drive API in your own Google Cloud project, configure the consent screen and test users, create a **Desktop app** OAuth client, download its client JSON, and select that file when prompted. Authentication uses the external browser, a loopback callback with state and PKCE, and the narrow `drive.file` scope. Access tokens are held only in memory for the current upload; no refresh token is persisted. Actual Google authorization requires your own configured client and account. Download a snapshot from Drive and restore it using the local restore flow.
+
+There is no live cross-device sync, automatic Android/browser API upload, linked cross-device session, merge, or rollback protection in this candidate. Backups are snapshots. Every device retains its own vault; transfer explicitly. Old snapshots retain the old data and may be recoverable by anyone who has the corresponding passphrase. Losing the master passphrase means losing access.
 
 ## Architecture
 
@@ -96,16 +104,18 @@ There is no direct Google OAuth/API sync, automatic Android/browser upload, link
               local files / Google Drive sync provider
 ```
 
-The native desktop bridge exposes only folder selection, backup status, disabling backups and encrypted snapshot writing. Android uses a local asset allowlist, screenshot protection, no Internet permission and a narrow encrypted export bridge.
+The native desktop bridge exposes only folder selection, backup status, disabling backups and encrypted snapshot writing. Android uses a local asset allowlist, screenshot protection, no Internet permission and dedicated encrypted export and optional device biometric key bridges. For biometric unlock, first unlock with the master passphrase, choose Enable biometric unlock, re-enter the passphrase and authenticate using a strong enrolled biometric. Change of passphrase or restoring another backup disables the local enrollment. A device biometric change or Keystore reset may require the passphrase and re-enrollment. Physical-device validation is still required.
 
 ## Verification
 
 ```sh
 npm test
 npm run build:extensions
+npx playwright install chromium
+npx playwright test tests/ui.spec.mjs --browser=chromium
 ```
 
-The unit suite exercises encryption/decryption, wrong-passphrase rejection, modified ciphertext rejection, nonce and salt randomness, format validation, duplicate record IDs and password generation. Native package builds and device/browser integration require separate verification. See [SECURITY.md](SECURITY.md).
+The unit suite exercises encryption/decryption, wrong-passphrase rejection, modified ciphertext rejection, nonce and salt randomness, format validation, duplicate record IDs, password generation, master-passphrase rotation, device-key compatibility, origin matching and mocked encrypted OAuth uploads. The UI smoke test covers creation, editing, lock, rotation and restoration. Native package builds and device/browser integration require separate verification. See [SECURITY.md](SECURITY.md).
 
 ## Credits
 

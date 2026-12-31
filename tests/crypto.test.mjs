@@ -28,3 +28,20 @@ test('unsupported parameters and oversized input rejected',()=>{
 test('generator produces bounded random passwords',()=>{
   const a=generate(48),b=generate(48);assert.equal(a.length,48);assert.notEqual(a,b);assert.throws(()=>generate(2));
 });
+test('device-derived key is compatible with existing vault and non-extractable after import',async()=>{
+  const {deriveRawForDevice,encodeDeviceKey,importDeviceKey,openWithKey}=await import('../vault/crypto.mjs');
+  const bytes=await deriveRawForDevice(password,salt);
+  try{
+    const imported=await importDeviceKey(encodeDeviceKey(bytes));
+    assert.equal(imported.extractable,false);
+    assert.deepEqual((await openWithKey(raw,imported)).items,items);
+    const newKey=await derive('a different synthetic passphrase',newSalt());
+    await assert.rejects(openWithKey(raw,newKey));
+  }finally{bytes.fill(0);}
+});
+test('passphrase rotation preserves data while rejecting the former passphrase',async()=>{
+  const nextSalt=newSalt(),nextPass='a rotated synthetic passphrase',nextKey=await derive(nextPass,nextSalt);
+  const next=await seal((await openVault(raw,password)).items,nextKey,nextSalt);
+  await assert.rejects(openVault(next,password));
+  assert.deepEqual((await openVault(next,nextPass)).items,items);
+});
