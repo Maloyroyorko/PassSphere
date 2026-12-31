@@ -54,8 +54,10 @@ export function validateItems(items) {
       if(typeof item[k]!=='string'||item[k].length>max) throw Error('Invalid entry field');
     }
     if(!item.title.trim()) throw Error('Missing entry title');
+    if(item.favorite!==undefined&&typeof item.favorite!=='boolean')throw Error('Invalid favorite');
+    if(item.accessed!==undefined&&(!Number.isSafeInteger(item.accessed)||item.accessed<0))throw Error('Invalid recent timestamp');
   }
-  return items.map(({id,title,username,password,url,notes,category})=>({id,title,username,password,url,notes,category}));
+  return items.map(({id,title,username,password,url,notes,category,favorite,accessed})=>({id,title,username,password,url,notes,category,...(favorite!==undefined?{favorite}:{}),...(accessed!==undefined?{accessed}:{})}));
 }
 export async function seal(items,key,salt) {
   const iv=random(12);

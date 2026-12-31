@@ -53,7 +53,7 @@ async function upload(raw,token,request=fetch){
   const canonical=JSON.stringify(parseEnvelope(raw));
   if(canonical!==raw)throw Error('Noncanonical encrypted vault');
   const boundary='passsphere_'+random(),name='PassSphere-'+new Date().toISOString().replace(/[:.]/g,'-')+'.passsphere';
-  const metadata=JSON.stringify({name,mimeType:'application/json'});
+  const metadata=JSON.stringify({name,mimeType:'application/json',appProperties:{passsphere:'vault-v1'}});
   const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+canonical+'\r\n--'+boundary+'--\r\n';
   const response=await request(UPLOAD,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});
   if(!response.ok)throw Error('Drive upload failed');
@@ -61,4 +61,31 @@ async function upload(raw,token,request=fetch){
   if(typeof result.id!=='string'||!result.id)throw Error('Drive did not confirm the upload');
   return true;
 }
-module.exports={credentials,authUrl,authorize,upload};
+const FILES='https://www.googleapis.com/drive/v3/files';
+async function bounded(response,limit){
+  if(!response.ok)throw Error('Drive request failed');
+  if(!response.body)throw Error('Invalid response');
+  const reader=response.body.getReader();let size=0;const chunks=[];
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit)throw Error('Drive response exceeds limit');chunks.push(Buffer.from(value));}}
+  finally{await reader.cancel().catch(()=>{});}
+  return Buffer.concat(chunks).toString('utf8');
+}
+async function list(token,request=fetch){
+  const u=new URL(FILES);
+  u.search=new URLSearchParams({q:"trashed = false and name contains 'PassSphere-' and name contains '.passsphere'",fields:'files(id,name,modifiedTime,size),nextPageToken',pageSize:'100',orderBy:'modifiedTime desc'}).toString();
+  const response=await request(u.href,{redirect:'error',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+token}});
+  const data=JSON.parse(await bounded(response,250000));
+  return (data.files||[]).filter(f=>typeof f.id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(f.id)&&typeof f.name==='string'&&f.name.startsWith('PassSphere-')&&f.name.endsWith('.passsphere')&&Number(f.size)<=2000000).map(f=>({id:f.id,name:f.name.slice(0,180),modified:String(f.modifiedTime||'').slice(0,40)}));
+}
+async function download(token,id,request=fetch){
+  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(id))throw Error('Invalid file ID');
+  const response=await request(FILES+'/'+encodeURIComponent(id)+'?alt=media',{redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:'Bearer '+token}});
+  const raw=await bounded(response,2000000);
+  const {parseEnvelope}=await import('../vault/crypto.mjs');
+  return JSON.stringify(parseEnvelope(raw));
+}
+async function revoke(token,request=fetch){
+  const response=await request('https://oauth2.googleapis.com/revoke',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
+  return response.ok;
+}
+module.exports={credentials,authUrl,authorize,upload,list,download,revoke};

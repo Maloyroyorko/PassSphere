@@ -32,3 +32,16 @@ test('origin matching refuses lookalikes, cleartext, non-web and embedded creden
   for(const value of ['https://example.invalid.attacker.invalid','https://sub.example.invalid','https://example.invalid:8443','http://example.invalid','file:///etc/passwd','https://example.invalid@attacker.invalid'])assert.equal(matchingOrigin('https://example.invalid',value),null);
   assert.equal(safeOrigin('https://user:pass@example.invalid'),null);
 });
+test('Drive history, bounded encrypted download, and revocation use fixed endpoints',async()=>{
+ const {list,download,revoke}=createRequire(import.meta.url)('../desktop/drive.cjs');
+ const salt=newSalt(),key=await derive('synthetic-cloud-passphrase',salt),raw=await seal([],key,salt);
+ const files=await list('synthetic',async(url,options)=>{
+   assert.equal(new URL(url).origin,'https://www.googleapis.com');assert.equal(options.redirect,'error');
+   return new Response(JSON.stringify({files:[{id:'safe-1',name:'PassSphere-1.passsphere',size:String(raw.length),modifiedTime:'2026-12-31'},{id:'../wrong',name:'PassSphere-2.passsphere',size:'200'}]}));
+ });
+ assert.equal(files.length,1);
+ assert.equal(await download('synthetic','safe-1',async(url)=>{assert.equal(new URL(url).pathname,'/drive/v3/files/safe-1');return new Response(raw);}),raw);
+ await assert.rejects(download('synthetic','../wrong',async()=>{throw Error('Unexpected request');}));
+ await assert.rejects(download('synthetic','safe-1',async()=>new Response('{"password":"plaintext"}')));
+ assert(await revoke('synthetic',async(url)=>{assert.equal(new URL(url).origin,'https://oauth2.googleapis.com');return new Response('');}));
+});

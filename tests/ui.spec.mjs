@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const root=new URL('../vault/',import.meta.url);
-const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.mjs','app.mjs'],['/crypto.mjs','crypto.mjs'],['/fill.mjs','fill.mjs'],['/style.css','style.css']]);
+const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.mjs','app.mjs'],['/crypto.mjs','crypto.mjs'],['/fill.mjs','fill.mjs'],['/search.mjs','search.mjs'],['/cloud.mjs','cloud.mjs'],['/style.css','style.css']]);
 let server,base;
 test.beforeAll(async()=>{
   server=createServer(async(req,res)=>{
@@ -73,4 +73,39 @@ test('inactivity removes rendered vault contents and requires unlock again',asyn
   await expect(page.locator('#status')).toHaveText('Locked');
   await expect(page.locator('#title')).toHaveValue('');
   await expect(page.locator('#entries')).toBeEmpty();
+});
+
+test('site-name search, category, favorites and configurable lock',async({page})=>{
+  await page.goto(base);
+  await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  for(const [name,url,category] of [['Facebook','https://facebook.example.invalid','Social'],['GitHub','https://github.example.invalid','Work']]){
+    await page.locator('#addBtn').click();await page.locator('#title').fill(name);await page.locator('#url').fill(url);await page.locator('#category').fill(category);
+    await page.locator('#entryForm button[type=submit]').click();await expect(page.locator('#editor')).toBeHidden();
+  }
+  await page.locator('#search').fill('FACEBOOK');await expect(page.locator('#entries')).toContainText('Facebook');await expect(page.locator('#entries')).not.toContainText('GitHub');
+  await page.getByRole('button',{name:'Add favorite'}).click();await expect(page.getByRole('button',{name:'Remove favorite'})).toBeVisible();
+  await page.locator('#search').fill('');await page.locator('#favoriteBtn').click();await expect(page.locator('#entries')).not.toContainText('GitHub');
+  await page.locator('#allBtn').click();await page.locator('#categoryFilter').selectOption('Work');await expect(page.locator('#entries')).toContainText('GitHub');await expect(page.locator('#entries')).not.toContainText('Facebook');
+  await page.locator('#settingsBtn').click();await page.locator('#idleSelect').selectOption('5');
+  await expect(page.locator('#lockLabel')).toHaveText('Auto-lock after 5 minutes');
+  await page.locator('#lockBtn').click();await expect(page.locator('#search')).toHaveValue('');await expect(page.locator('#entries')).toBeEmpty();
+});
+test('Drive history restore stages ciphertext and still requires its master passphrase',async({page})=>{
+  const {newSalt,derive,seal}=await import('../vault/crypto.mjs');
+  const salt=newSalt(),key=await derive(old,salt);
+  const raw=await seal([{id:crypto.randomUUID(),title:'Facebook backup',username:'demo@example.invalid',password:'synthetic-password',url:'https://facebook.example.invalid',notes:'',category:'Social'}],key,salt);
+  await page.addInitScript(({raw})=>{
+    window.PassSphereDesktop={
+      backupStatus:async()=>false,writeBackup:async()=> 'disabled',
+      driveRequest:async(action,payload)=>action==='status'?{ok:true,connected:true}:action==='list'?{ok:true,files:[{id:'sample',name:'PassSphere-test.passsphere',modified:'2026-12-31'}]}:action==='download'&&payload==='sample'?{ok:true,raw}:{ok:false}
+    };
+  },{raw});
+  await page.goto(base);await page.locator('#cloudRestoreBtn').click();
+  await page.getByRole('button',{name:/PassSphere-test.passsphere/}).click();
+  await expect(page.locator('#gateTitle')).toHaveText('Restore backup');
+  await expect(page.locator('#status')).toHaveText('Locked');
+  expect(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'))).toBeNull();
+  await page.locator('#master').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#entries')).toContainText('Facebook backup');
 });

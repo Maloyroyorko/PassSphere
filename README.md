@@ -4,14 +4,14 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.2.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.3.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Features
 
 - Create and unlock a private vault using a master passphrase.
-- Create, edit, search, categorize and delete login records and private notes.
-- Cryptographic password generator and explicit clipboard copy.
-- Manual lock, two-minute inactivity lock, lock on backgrounding, and desktop OS lock/suspend.
+- Create, edit, categorize and delete login records and private notes. Instant multiword site/domain/account/category search, encrypted favorites and recently accessed sorting, duplicate-entry warnings and local weak/reused-password counts.
+- Cryptographic password generator and explicit clipboard copy. Desktop attempts to clear unchanged copied text after 30 seconds; other platforms rely on their clipboard controls.
+- Manual lock, configurable 1/2/5/10-minute inactivity lock (two-minute default), lock on backgrounding, and desktop OS lock/suspend.
 - AES-256-GCM encrypted records and metadata; PBKDF2-HMAC-SHA-256 derives a non-extractable key with 600,000 iterations and a unique random salt.
 - Portable authenticated encrypted `.passsphere` backup files.
 - Desktop opt-in automatic versioned backups to a chosen folder (including a locally synced Google Drive folder).
@@ -82,9 +82,15 @@ The debug APK is produced under `android/app/build/outputs/apk/debug/`. Keep And
 4. In a browser, export the encrypted snapshot, then upload it with Google Drive. Use a browser download setting that asks where to save if you want to choose a synced folder.
 5. To restore, lock the vault, select **Restore encrypted backup**, choose the file, and enter that backup's master passphrase. If a local vault exists, replacement requires explicit confirmation after successful decryption.
 
-The desktop also supports **Upload to Google Drive** for a user-authorized encrypted snapshot through Google OAuth. Setup: enable Drive API in your own Google Cloud project, configure the consent screen and test users, create a **Desktop app** OAuth client, download its client JSON, and select that file when prompted. Authentication uses the external browser, a loopback callback with state and PKCE, and the narrow `drive.file` scope. Access tokens are held only in memory for the current upload; no refresh token is persisted. Actual Google authorization requires your own configured client and account. Download a snapshot from Drive and restore it using the local restore flow.
+Desktop and Android support **Google Drive backups** for user-authorized encrypted snapshots through Google OAuth. Connect, back up now, enable automatic backup after saved changes, or disconnect. The locked screen provides Restore from Google Drive with the 100 newest accessible matching snapshots. Restoration always requires the original master passphrase and confirmation before replacing a local vault. The app never sends the passphrase or decrypted entries to Drive.
 
-There is no live cross-device sync, automatic Android/browser API upload, linked cross-device session, merge, or rollback protection in this candidate. Backups are snapshots. Every device retains its own vault; transfer explicitly. Old snapshots retain the old data and may be recoverable by anyone who has the corresponding passphrase. Losing the master passphrase means losing access.
+Desktop setup: Setup: enable Drive API in your own Google Cloud project, configure the consent screen and test users, create a **Desktop app** OAuth client, download its client JSON, and select that file when prompted. Authentication uses the external browser, a loopback callback with state and PKCE, and the narrow `drive.file` scope. Access tokens are held only in memory for the current upload; no refresh token is persisted. Actual Google authorization requires your own configured client and account.
+
+Android setup: in the same Google Cloud project, enable Drive API, configure your consent screen and test users, create an Android OAuth client for package `com.passsphere.app` and register the SHA-1 of the signing certificate used by the APK. Install on a Google Play Services compatible device. Open the vault, choose Google Drive backups, connect and grant the narrow file scope. The app holds the access token only in memory while running. Reconnect after expiration or restart; opt-in automatic snapshots run after saved changes while authorized. Manual encrypted file export remains available. A debug APK uses a build-specific signing key; register a stable production signing identity for distribution. OAuth clients in the same Cloud project must be tested for cross-device file visibility.
+
+Browser extensions retain encrypted file export/import rather than direct OAuth; upload snapshots manually through Drive. They never request broad Drive access.
+
+There is no live cross-device sync, unattended background upload after app exit, browser OAuth upload, merge, or cryptographic rollback protection in this candidate. Old snapshots remain independently restorable with their original passphrase. Backups are snapshots. Every device retains its own vault; transfer explicitly. Old snapshots retain the old data and may be recoverable by anyone who has the corresponding passphrase. Losing the master passphrase means losing access.
 
 ## Architecture
 
@@ -104,7 +110,7 @@ There is no live cross-device sync, automatic Android/browser API upload, linked
               local files / Google Drive sync provider
 ```
 
-The native desktop bridge exposes folder selection, backup status, disabling backups, encrypted snapshot writing and explicit encrypted Drive upload. Android uses a local asset allowlist, screenshot protection, no Internet permission and dedicated encrypted export and optional device biometric key bridges. For biometric unlock, first unlock with the master passphrase, choose Enable biometric unlock, re-enter the passphrase and authenticate using a strong enrolled biometric. Change of passphrase or restoring another backup disables the local enrollment. A device biometric change or Keystore reset may require the passphrase and re-enrollment. Physical-device validation is still required.
+The native desktop bridge exposes folder selection, encrypted snapshot writing, explicit Drive connection, backup upload and history/restore, and conditional clipboard clearing. Android uses a local asset allowlist, screenshot protection and dedicated encrypted export, native Google Drive network client and optional device biometric key bridges. Only the native Drive client initiates fixed-host HTTPS operations; the local vault renderer remains network restricted. For biometric unlock, first unlock with the master passphrase, choose Enable biometric unlock, re-enter the passphrase and authenticate using a strong enrolled biometric. Change of passphrase or restoring another backup disables the local enrollment. A device biometric change or Keystore reset may require the passphrase and re-enrollment. Physical-device validation is still required.
 
 ## Verification
 
@@ -115,7 +121,7 @@ npx playwright install chromium
 npx playwright test tests/ui.spec.mjs --browser=chromium
 ```
 
-The unit suite exercises encryption/decryption, wrong-passphrase rejection, modified ciphertext rejection, nonce and salt randomness, format validation, duplicate record IDs, password generation, master-passphrase rotation, device-key compatibility, origin matching and mocked encrypted OAuth uploads. The UI smoke test covers creation, editing, lock, rotation and restoration. Native package builds and device/browser integration require separate verification. See [SECURITY.md](SECURITY.md).
+The unit suite exercises encryption/decryption, wrong-passphrase rejection, modified ciphertext rejection, nonce and salt randomness, format validation, duplicate record IDs, password generation, master-passphrase rotation, device-key compatibility, origin matching and mocked encrypted OAuth uploads. The UI smoke tests cover creation, editing, lock, rotation, restoration, site-name search, favorites, categories and configurable auto-lock. Native package builds and device/browser integration require separate verification. See [SECURITY.md](SECURITY.md).
 
 ## Credits
 

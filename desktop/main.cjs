@@ -1,9 +1,9 @@
-const {app,BrowserWindow,powerMonitor,session,dialog,ipcMain,shell}=require('electron');
+const {app,BrowserWindow,powerMonitor,session,dialog,ipcMain,shell,clipboard}=require('electron');
 const path=require('node:path');
 const fs=require('node:fs/promises');
-const {randomUUID}=require('node:crypto');
+const {randomUUID,createHash}=require('node:crypto');
 app.enableSandbox();
-let win, backupFolder=null, driveBusy=false;
+let win, backupFolder=null, driveBusy=false,driveToken=null,driveFileIds=new Set(),driveGeneration=0;
 const drive=require('./drive.cjs');
 const settings=()=>path.join(app.getPath('userData'),'backup-folder.json');
 const trusted=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
@@ -32,29 +32,58 @@ async function registerBackup(){
     if(!trusted(e))return false;
     await fs.rm(settings(),{force:true});backupFolder=null;return true;
   });
-  ipcMain.handle('drive:upload',async(e,raw)=>{
-    if(!trusted(e)||!validateEnvelope(raw)||driveBusy)return 'failed';
-    driveBusy=true;
+  ipcMain.handle('clipboard:copy', (e,value)=>{
+    if(!trusted(e)||typeof value!=='string'||value.length>4096)throw Error('Invalid copy');
+    clipboard.writeText(value);
+    const digest=createHash('sha256').update(value).digest('hex');
+    setTimeout(()=>{try{if(createHash('sha256').update(clipboard.readText()).digest('hex')===digest)clipboard.clear();}catch{}},30000).unref();
+    return true;
+  });
+  ipcMain.handle('drive:request',async(e,action,payload)=>{
+    if(!trusted(e))return {ok:false,error:'Unavailable'};
+    if(action==='status')return {ok:true,connected:!!driveToken};
+    if(action==='disconnect'){
+      const token=driveToken;driveToken=null;driveFileIds.clear();driveGeneration++;
+      if(!token)return {ok:true};
+      try{return {ok:await drive.revoke(token),error:'Disconnected locally; revoke access in Google Account settings if needed.'};}
+      catch{return {ok:false,error:'Disconnected locally; revoke access in Google Account settings if needed.'};}
+    }
+    if(driveBusy)return {ok:false,error:'Another Drive operation is in progress'};
+    driveBusy=true;const generation=driveGeneration;
     try{
-      const agreed=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Continue'],defaultId:0,cancelId:0,title:'Google Drive backup',message:'Upload one encrypted snapshot to your Google Drive?',detail:'Choose your Desktop OAuth client JSON, then approve access in your system browser. PassSphere requests access only to files it creates.'});
-      if(agreed.response!==1)return 'cancelled';
-      const chosen=await dialog.showOpenDialog(win,{title:'Select Google Desktop OAuth client JSON',properties:['openFile'],filters:[{name:'OAuth client JSON',extensions:['json']}]});
-      if(chosen.canceled||!chosen.filePaths[0])return 'cancelled';
-      const file=await fs.open(chosen.filePaths[0],'r');
-      let config;
-      try{
-        const stat=await file.stat();
-        if(!stat.isFile()||stat.size>65536)return 'failed';
-        const buf=Buffer.alloc(65537);
-        const {bytesRead}=await file.read(buf,0,buf.length,0);
-        if(bytesRead>65536)return 'failed';
-        config=drive.credentials(buf.subarray(0,bytesRead).toString('utf8'));
-        buf.fill(0);
-      }finally{await file.close();}
-      const token=await drive.authorize(config,url=>shell.openExternal(url));
-      await drive.upload(raw,token);
-      return 'saved';
-    }catch{return 'failed';}
+      if(action==='connect'){
+        if(driveToken)return {ok:true};
+        const agreed=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Continue'],defaultId:0,cancelId:0,title:'Google Drive backup',message:'Authorize PassSphere encrypted backups?',detail:'Select a Desktop OAuth client JSON. Only the narrow drive.file permission is requested; tokens are held in memory for this app session.'});
+        if(agreed.response!==1)return {ok:false,error:'Connection cancelled'};
+        const chosen=await dialog.showOpenDialog(win,{title:'Select Google Desktop OAuth client JSON',properties:['openFile'],filters:[{name:'OAuth client JSON',extensions:['json']}]});
+        if(chosen.canceled||!chosen.filePaths[0])return {ok:false,error:'Connection cancelled'};
+        const file=await fs.open(chosen.filePaths[0],'r');let config;
+        try{
+          const stat=await file.stat();if(!stat.isFile()||stat.size>65536)throw Error('Invalid OAuth file');
+          const buf=Buffer.alloc(65537);
+          try{const {bytesRead}=await file.read(buf,0,buf.length,0);if(bytesRead>65536)throw Error('Invalid OAuth file');config=drive.credentials(buf.subarray(0,bytesRead).toString('utf8'));}
+          finally{buf.fill(0);}
+        }finally{await file.close();}
+        const token=await drive.authorize(config,url=>shell.openExternal(url));
+        if(generation!==driveGeneration){await drive.revoke(token).catch(()=>{});return {ok:false,error:'Connection cancelled'};}
+        driveToken=token;return {ok:true};
+      }
+      if(!driveToken)return {ok:false,error:'Reconnect Google Drive'};
+      const token=driveToken;
+      if(action==='upload'){
+        if(!validateEnvelope(payload))return {ok:false,error:'Invalid encrypted snapshot'};
+        await drive.upload(payload,token);return {ok:true};
+      }
+      if(action==='list'){
+        const files=await drive.list(token);if(generation!==driveGeneration)return {ok:false,error:'Disconnected'};
+        driveFileIds=new Set(files.map(f=>f.id));return {ok:true,files};
+      }
+      if(action==='download'&&driveFileIds.has(payload)){
+        const raw=await drive.download(token,payload);if(generation!==driveGeneration)return {ok:false,error:'Disconnected'};
+        return {ok:true,raw};
+      }
+      return {ok:false,error:'Unsupported Drive action'};
+    }catch{if(action!=='connect'&&generation===driveGeneration){driveToken=null;driveFileIds.clear();}return {ok:false,error:'Drive operation failed; reconnect or try again later.'};}
     finally{driveBusy=false;}
   });
   ipcMain.handle('backup:write',async(e,raw)=>{

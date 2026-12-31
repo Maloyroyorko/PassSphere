@@ -4,5 +4,6 @@ contextBridge.exposeInMainWorld('PassSphereDesktop',Object.freeze({
   disableBackup:()=>ipcRenderer.invoke('backup:disable'),
   backupStatus:()=>ipcRenderer.invoke('backup:status'),
   writeBackup:raw=>ipcRenderer.invoke('backup:write',raw),
-  uploadDrive:raw=>ipcRenderer.invoke('drive:upload',raw)
+  driveRequest:(action,payload)=>ipcRenderer.invoke('drive:request',action,payload),
+  copySecret:value=>ipcRenderer.invoke('clipboard:copy',value)
 }));
