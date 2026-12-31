@@ -7,15 +7,8 @@ let win, backupFolder=null, driveBusy=false,driveToken=null,driveFileIds=new Set
 const drive=require('./drive.cjs');
 const settings=()=>path.join(app.getPath('userData'),'backup-folder.json');
 const trusted=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
-function validateEnvelope(raw){
-  if(typeof raw!=='string'||raw.length>2000000)return false;
-  try{
-    const o=JSON.parse(raw);
-    return o.format==='PassSphere'&&o.version===1&&o.kdf==='PBKDF2-SHA256'&&o.iterations===600000&&o.cipher==='AES-256-GCM'&&
-      Object.keys(o).sort().join(',')==='cipher,data,format,iterations,iv,kdf,salt,version'&&
-      /^[A-Za-z0-9+/]{22}==$/.test(o.salt)&&/^[A-Za-z0-9+/]{16}$/.test(o.iv)&&
-      typeof o.data==='string'&&o.data.length>=24&&/^[A-Za-z0-9+/]*={0,2}$/.test(o.data);
-  }catch{return false;}
+async function validateEnvelope(raw){
+  try{const {parseEnvelope}=await import('../vault/crypto.mjs');parseEnvelope(raw);return true;}catch{return false;}
 }
 async function registerBackup(){
   try{const config=JSON.parse(await fs.readFile(settings(),'utf8'));if(typeof config.folder==='string'&&path.isAbsolute(config.folder))backupFolder=config.folder;}catch{}
@@ -32,11 +25,13 @@ async function registerBackup(){
     if(!trusted(e))return false;
     await fs.rm(settings(),{force:true});backupFolder=null;return true;
   });
+  let copyGeneration=0;
   ipcMain.handle('clipboard:copy', (e,value)=>{
     if(!trusted(e)||typeof value!=='string'||value.length>4096)throw Error('Invalid copy');
     clipboard.writeText(value);
+    const generation=++copyGeneration;
     const digest=createHash('sha256').update(value).digest('hex');
-    setTimeout(()=>{try{if(createHash('sha256').update(clipboard.readText()).digest('hex')===digest)clipboard.clear();}catch{}},30000).unref();
+    setTimeout(()=>{try{if(generation===copyGeneration&&createHash('sha256').update(clipboard.readText()).digest('hex')===digest)clipboard.clear();}catch{}},30000).unref();
     return true;
   });
   ipcMain.handle('drive:request',async(e,action,payload)=>{
@@ -71,7 +66,7 @@ async function registerBackup(){
       if(!driveToken)return {ok:false,error:'Reconnect Google Drive'};
       const token=driveToken;
       if(action==='upload'){
-        if(!validateEnvelope(payload))return {ok:false,error:'Invalid encrypted snapshot'};
+        if(!(await validateEnvelope(payload)))return {ok:false,error:'Invalid encrypted snapshot'};
         await drive.upload(payload,token);return {ok:true};
       }
       if(action==='list'){
@@ -87,7 +82,7 @@ async function registerBackup(){
     finally{driveBusy=false;}
   });
   ipcMain.handle('backup:write',async(e,raw)=>{
-    if(!trusted(e)||!validateEnvelope(raw))return 'failed';
+    if(!trusted(e)||!(await validateEnvelope(raw)))return 'failed';
     const folder=backupFolder;if(!folder)return 'disabled';
     try{
       const name='PassSphere-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID()+'.passsphere';

@@ -25,6 +25,11 @@ export async function fillActive(item,stillUnlocked=()=>true){
       const field=candidates[0],form=field.form;
       if(!form)return false;
       try{if(new URL(form.action,location.href).origin!==expected||form.method.toLowerCase()!=='post')return false;}catch{return false;}
+      for(const el of form.elements){
+        if((el instanceof HTMLButtonElement&&el.type==='submit')||(el instanceof HTMLInputElement&&['submit','image'].includes(el.type))){
+          try{if((el.hasAttribute('formaction')&&new URL(el.formAction,location.href).origin!==expected)||(el.hasAttribute('formmethod')&&el.formMethod.toLowerCase()!=='post'))return false;}catch{return false;}
+        }
+      }
       const users=[...form.elements].filter(e=>e instanceof HTMLInputElement&&visible(e)&&(e.autocomplete==='username'||e.type==='email'));
       if(users.length!==1)return false;
       const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;

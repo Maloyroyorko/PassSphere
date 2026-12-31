@@ -1,5 +1,5 @@
 import {mkdir,cp,writeFile,appendFile} from 'node:fs/promises';
-const base={manifest_version:3,name:'PassSphere',version:'0.3.0',description:'Local-first encrypted password vault. Explicit origin-checked autofill.',action:{default_title:'PassSphere',default_popup:'vault/index.html'},content_security_policy:{extension_pages:"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"}};
+const base={manifest_version:3,name:'PassSphere',version:'0.4.0',description:'Local-first encrypted password vault. Explicit origin-checked autofill.',action:{default_title:'PassSphere',default_popup:'vault/index.html'},content_security_policy:{extension_pages:"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"}};
 for(const name of ['chromium','firefox']){
   const target='dist/'+name;
   await mkdir(target,{recursive:true});await cp('vault',target+'/vault',{recursive:true});

@@ -4,7 +4,7 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.3.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.4.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Features
 
@@ -12,7 +12,7 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Create, edit, categorize and delete login records and private notes. Instant multiword site/domain/account/category search, encrypted favorites and recently accessed sorting, duplicate-entry warnings and local weak/reused-password counts.
 - Cryptographic password generator and explicit clipboard copy. Desktop attempts to clear unchanged copied text after 30 seconds; other platforms rely on their clipboard controls.
 - Manual lock, configurable 1/2/5/10-minute inactivity lock (two-minute default), lock on backgrounding, and desktop OS lock/suspend.
-- AES-256-GCM encrypted records and metadata; PBKDF2-HMAC-SHA-256 derives a non-extractable key with 600,000 iterations and a unique random salt.
+- AES-256-GCM encrypted records and metadata; scrypt derives a non-extractable key using 64 MiB memory (N=65536, r=8, p=2) and a unique random salt. Legacy PBKDF2 vaults upgrade after master-passphrase authentication.
 - Portable authenticated encrypted `.passsphere` backup files.
 - Desktop opt-in automatic versioned backups to a chosen folder (including a locally synced Google Drive folder).
 - Android system document picker for encrypted backup export and restore, including compatible cloud document providers when installed.
@@ -86,11 +86,11 @@ Desktop and Android support **Google Drive backups** for user-authorized encrypt
 
 Desktop setup: Setup: enable Drive API in your own Google Cloud project, configure the consent screen and test users, create a **Desktop app** OAuth client, download its client JSON, and select that file when prompted. Authentication uses the external browser, a loopback callback with state and PKCE, and the narrow `drive.file` scope. Access tokens are held only in memory for the current upload; no refresh token is persisted. Actual Google authorization requires your own configured client and account.
 
-Android setup: in the same Google Cloud project, enable Drive API, configure your consent screen and test users, create an Android OAuth client for package `com.passsphere.app` and register the SHA-1 of the signing certificate used by the APK. Install on a Google Play Services compatible device. Open the vault, choose Google Drive backups, connect and grant the narrow file scope. The app holds the access token only in memory while running. Reconnect after expiration or restart; opt-in automatic snapshots run after saved changes while authorized. Manual encrypted file export remains available. A debug APK uses a build-specific signing key; register a stable production signing identity for distribution. OAuth clients in the same Cloud project must be tested for cross-device file visibility.
+Android setup: in the same Google Cloud project, enable Drive API, configure your consent screen and test users, create an Android OAuth client for package `com.passsphere.app` and register the SHA-1 of the signing certificate used by the APK. Install on a Google Play Services compatible device. Open the vault, choose Google Drive backups, connect and grant the narrow file scope. The app holds the access token only in memory while running. Reconnect after expiration or restart; opt-in automatic snapshots run after saved changes while authorized; re-enable automatic upload for each new connection. Manual encrypted file export remains available. A debug APK uses a build-specific signing key; register a stable production signing identity for distribution. OAuth clients in the same Cloud project must be tested for cross-device file visibility.
 
-Browser extensions retain encrypted file export/import rather than direct OAuth; upload snapshots manually through Drive. They never request broad Drive access.
+Browser extensions retain encrypted file export/import rather than direct OAuth; upload snapshots manually through [Google Drive](https://drive.google.com/). To restore, download the .passsphere file, open any PassSphere v0.4.0 client, choose Restore encrypted backup from the locked screen, and enter the original master passphrase. Export the existing encrypted vault first if you want to preserve it. A verified legacy backup is upgraded to the current format; older clients cannot read v2. They never request broad Drive access.
 
-There is no live cross-device sync, unattended background upload after app exit, browser OAuth upload, merge, or cryptographic rollback protection in this candidate. Old snapshots remain independently restorable with their original passphrase. Backups are snapshots. Every device retains its own vault; transfer explicitly. Old snapshots retain the old data and may be recoverable by anyone who has the corresponding passphrase. Losing the master passphrase means losing access.
+There is no live cross-device sync, unattended background upload after app exit, browser OAuth upload, merge, or cryptographic rollback protection in this candidate. Old snapshots remain independently restorable with their original passphrase. Backups are snapshots. Every device retains its own vault; transfer explicitly. Old snapshots retain the old data and may be recoverable by anyone who has the corresponding passphrase. Losing the master passphrase means losing access to the backup. Optional Android biometric unlock is device-specific and cannot restore a backup.
 
 ## Architecture
 
@@ -101,7 +101,7 @@ There is no live cross-device sync, unattended background upload after app exit,
          | Electron       | WebExtension   | local WebView |
          +----------------+---------------+---------------+
                               |
-              Web Crypto: PBKDF2 -> AES-GCM
+              scrypt (legacy PBKDF2) -> Web Crypto AES-GCM
                               |
           encrypted envelope in local platform storage
                               |

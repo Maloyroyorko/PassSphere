@@ -2,14 +2,16 @@ import {test,expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+test.setTimeout(90000);
 const root=new URL('../vault/',import.meta.url);
 const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.mjs','app.mjs'],['/crypto.mjs','crypto.mjs'],['/fill.mjs','fill.mjs'],['/search.mjs','search.mjs'],['/cloud.mjs','cloud.mjs'],['/style.css','style.css']]);
+for(const name of ['scrypt','hmac','sha2','utils','_md','_u64'])assets.set('/vendor/'+name+'.js','vendor/'+name+'.js');
 let server,base;
 test.beforeAll(async()=>{
   server=createServer(async(req,res)=>{
     const name=assets.get(req.url);
     if(!name){res.writeHead(404);res.end();return;}
-    const type=name.endsWith('.mjs')?'text/javascript':name.endsWith('.css')?'text/css':'text/html';
+    const type=(name.endsWith('.mjs')||name.endsWith('.js'))?'text/javascript':name.endsWith('.css')?'text/css':'text/html';
     res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});
     res.end(await readFile(fileURLToPath(new URL(name,root))));
   });
@@ -108,4 +110,22 @@ test('Drive history restore stages ciphertext and still requires its master pass
   expect(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'))).toBeNull();
   await page.locator('#master').fill(old);await page.locator('#unlockBtn').click();
   await expect(page.locator('#entries')).toContainText('Facebook backup');
+});
+test('legacy backup upgrades with a fresh salt only after successful passphrase authentication',async({page})=>{
+  const {newSalt,derive,seal}=await import('../vault/crypto.mjs');
+  const salt=newSalt(),key=await derive(old,salt);
+  const raw=await seal([],key,salt,1);
+  await page.goto(base);
+  await page.locator('#importFile').setInputFiles({name:'legacy.passsphere',mimeType:'application/json',buffer:Buffer.from(raw)});
+  await expect(page.locator('#gateTitle')).toHaveText('Restore backup');
+  await page.locator('#master').fill('wrong-password');await page.locator('#unlockBtn').click();
+  await expect(page.locator('#notice')).toContainText('Unable to unlock');
+  expect(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'))).toBeNull();
+  await page.waitForTimeout(2100);
+  await page.locator('#master').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked',{timeout:15000});
+  const migrated=JSON.parse(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted')));
+  expect(migrated.version).toBe(2);expect(migrated.salt).not.toBe(salt);
+  await page.locator('#lockBtn').click();
+  await expect(page.locator('#lockedBackupBtn')).toBeVisible();
 });

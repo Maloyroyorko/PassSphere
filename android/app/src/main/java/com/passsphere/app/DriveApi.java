@@ -20,8 +20,9 @@ final class DriveApi {
         if(raw==null||raw.length()>MAX)return false;
         try{
             JSONObject o=new JSONObject(raw);
-            return o.length()==8&&"PassSphere".equals(o.getString("format"))&&o.getInt("version")==1&&
-                "AES-256-GCM".equals(o.getString("cipher"))&&"PBKDF2-SHA256".equals(o.getString("kdf"))&&o.getInt("iterations")==600000&&
+            boolean legacy=o.length()==8&&o.getInt("version")==1&&"PBKDF2-SHA256".equals(o.getString("kdf"))&&o.getInt("iterations")==600000;
+            boolean current=o.length()==10&&o.getInt("version")==2&&"scrypt".equals(o.getString("kdf"))&&o.getInt("N")==65536&&o.getInt("r")==8&&o.getInt("p")==2;
+            return (legacy||current)&&"PassSphere".equals(o.getString("format"))&&"AES-256-GCM".equals(o.getString("cipher"))&&
                 o.getString("salt").matches("[A-Za-z0-9+/]{22}==")&&o.getString("iv").matches("[A-Za-z0-9+/]{16}")&&
                 o.getString("data").length()>=24&&o.getString("data").matches("[A-Za-z0-9+/]*={0,2}");
         }catch(Exception e){return false;}
@@ -50,7 +51,7 @@ final class DriveApi {
         String name="PassSphere-"+System.currentTimeMillis()+"-"+UUID.randomUUID()+".passsphere";
         JSONObject metadata=new JSONObject().put("name",name).put("mimeType","application/json").put("appProperties",new JSONObject().put("passsphere","vault-v1"));
         JSONObject input=new JSONObject(raw);JSONObject canonical=new JSONObject();
-        for(String field:new String[]{"format","version","kdf","iterations","cipher","salt","iv","data"})canonical.put(field,input.get(field));
+        for(String field:input.getInt("version")==1?new String[]{"format","version","kdf","iterations","cipher","salt","iv","data"}:new String[]{"format","version","kdf","N","r","p","cipher","salt","iv","data"})canonical.put(field,input.get(field));
         String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+metadata+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+canonical.toString()+"\r\n--"+boundary+"--\r\n";
         JSONObject result=new JSONObject(request(UPLOAD,token,"multipart/related; boundary="+boundary,body.getBytes(StandardCharsets.UTF_8),65536));
         if(!validId(result.optString("id")))throw new IllegalStateException("Upload unconfirmed");

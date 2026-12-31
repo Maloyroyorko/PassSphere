@@ -45,3 +45,22 @@ test('passphrase rotation preserves data while rejecting the former passphrase',
   await assert.rejects(openVault(next,password));
   assert.deepEqual((await openVault(next,nextPass)).items,items);
 });
+test('v2 scrypt agrees with Node native scrypt, authenticates envelope and rejects tampering',async()=>{
+  const {scryptSync}=await import('node:crypto');
+  const {deriveRawForDevice,encodeDeviceKey,importDeviceKey}=await import('../vault/crypto.mjs');
+  const salt2=newSalt(), bytes=await deriveRawForDevice(password,salt2,2);
+  try{
+    const native=scryptSync(password,Buffer.from(salt2,'base64'),32,{N:65536,r:8,p:2,maxmem:80*1024*1024});
+    assert.deepEqual(Buffer.from(bytes),native);native.fill(0);
+    const k=await importDeviceKey(encodeDeviceKey(bytes));
+    const v2=await seal(items,k,salt2,2);
+    assert.equal(parseEnvelope(v2).version,2);
+    assert(!v2.includes('synthetic-secret'));assert.equal(k.extractable,false);
+    assert.deepEqual((await openVault(v2,password)).items,items);
+    await assert.rejects(openVault(v2,'wrong synthetic phrase'));
+    const changed={...JSON.parse(v2),N:131072};
+    assert.throws(()=>parseEnvelope(JSON.stringify(changed)));
+    const o=JSON.parse(v2);o.data=(o.data[0]==='A'?'B':'A')+o.data.slice(1);
+    await assert.rejects(openVault(JSON.stringify(o),password));
+  }finally{bytes.fill(0);}
+});

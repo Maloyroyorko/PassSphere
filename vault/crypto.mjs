@@ -1,7 +1,10 @@
+import {scryptAsync} from './vendor/scrypt.js';
 const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8', {fatal:true});
 export const MAX_FILE = 2_000_000;
 export const ITERATIONS = 600_000;
+export const CURRENT_VERSION = 2;
+const SCRYPT = {N:65536,r:8,p:2};
 const random = n => crypto.getRandomValues(new Uint8Array(n));
 const b64 = bytes => Array.from({length:Math.ceil(bytes.length/8192)},(_,i)=>String.fromCharCode(...bytes.subarray(i*8192,(i+1)*8192))).join('');
 const encode = bytes => btoa(b64(bytes));
@@ -14,27 +17,33 @@ function decode(s, length) {
 export function parseEnvelope(raw) {
   if(typeof raw!=='string' || raw.length>MAX_FILE) throw Error('Invalid vault size');
   const o=JSON.parse(raw);
-  if(!o || Object.keys(o).sort().join(',')!=='cipher,data,format,iterations,iv,kdf,salt,version' || o.format!=='PassSphere' || o.version!==1 || o.kdf!=='PBKDF2-SHA256' || o.iterations!==ITERATIONS || o.cipher!=='AES-256-GCM') throw Error('Unsupported vault format');
+  if(!o || o.format!=='PassSphere' || o.cipher!=='AES-256-GCM')throw Error('Unsupported vault format');
+  const h=header(o.salt,o.version);
+  const required=[...Object.keys(h),'iv','data'].sort().join(',');
+  if(Object.keys(o).sort().join(',')!==required||Object.entries(h).some(([k,v])=>o[k]!==v))throw Error('Unsupported vault format');
   decode(o.salt,16); decode(o.iv,12);
   if(decode(o.data).length<16) throw Error('Invalid ciphertext');
-  return {format:o.format,version:o.version,kdf:o.kdf,iterations:o.iterations,cipher:o.cipher,salt:o.salt,iv:o.iv,data:o.data};
+  return {...h,iv:o.iv,data:o.data};
 }
-const header=(salt)=>({format:'PassSphere',version:1,kdf:'PBKDF2-SHA256',iterations:ITERATIONS,cipher:'AES-256-GCM',salt});
-const aad=o=>enc.encode(JSON.stringify(header(o.salt)));
-export async function derive(password,salt) {
-  if(typeof password!=='string' || password.length<1 || password.length>1024) throw Error('Invalid password length');
-  const bytes=enc.encode(password);
-  try {
-    const base=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveKey']);
-    return await crypto.subtle.deriveKey({name:'PBKDF2',salt:decode(salt,16),iterations:ITERATIONS,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-  } finally { bytes.fill(0); }
+function header(salt,version){
+  if(version===1)return {format:'PassSphere',version:1,kdf:'PBKDF2-SHA256',iterations:ITERATIONS,cipher:'AES-256-GCM',salt};
+  if(version===2)return {format:'PassSphere',version:2,kdf:'scrypt',N:SCRYPT.N,r:SCRYPT.r,p:SCRYPT.p,cipher:'AES-256-GCM',salt};
+  throw Error('Unsupported vault version');
 }
-export async function deriveRawForDevice(password,salt){
+const aad=o=>enc.encode(JSON.stringify(header(o.salt,o.version)));
+export async function derive(password,salt,version=1){
+  const bytes=await deriveRawForDevice(password,salt,version);
+  try{return await crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['encrypt','decrypt']);}
+  finally{bytes.fill(0);}
+}
+export async function deriveRawForDevice(password,salt,version=1){
   if(typeof password!=='string'||password.length<1||password.length>1024)throw Error('Invalid password length');
-  const bytes=enc.encode(password);
+  const bytes=enc.encode(password), saltBytes=decode(salt,16);
   try{
+    if(version===2)return await scryptAsync(bytes,saltBytes,{...SCRYPT,dkLen:32,maxmem:80*1024*1024,asyncTick:10});
+    if(version!==1)throw Error('Unsupported vault version');
     const base=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveBits']);
-    return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:decode(salt,16),iterations:ITERATIONS,hash:'SHA-256'},base,256));
+    return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:saltBytes,iterations:ITERATIONS,hash:'SHA-256'},base,256));
   }finally{bytes.fill(0);}
 }
 export function encodeDeviceKey(bytes){if(bytes.length!==32)throw Error('Invalid key');return encode(bytes);}
@@ -59,12 +68,12 @@ export function validateItems(items) {
   }
   return items.map(({id,title,username,password,url,notes,category,favorite,accessed})=>({id,title,username,password,url,notes,category,...(favorite!==undefined?{favorite}:{}),...(accessed!==undefined?{accessed}:{})}));
 }
-export async function seal(items,key,salt) {
+export async function seal(items,key,salt,version=1) {
   const iv=random(12);
   const plaintext=enc.encode(JSON.stringify(validateItems(items)));
   if(plaintext.length>1_400_000){plaintext.fill(0);throw Error('Vault is full');}
   try{
-    const o={...header(salt),iv:encode(iv)};
+    const o={...header(salt,version),iv:encode(iv)};
     o.data=encode(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(o),tagLength:128},key,plaintext)));
     const raw=JSON.stringify(o); if(raw.length>MAX_FILE) throw Error('Vault is full');
     return raw;
@@ -72,13 +81,13 @@ export async function seal(items,key,salt) {
 }
 export async function openVault(raw,password){
   const o=parseEnvelope(raw);
-  const key=await derive(password,o.salt);
+  const key=await derive(password,o.salt,o.version);
   return openWithKey(raw,key);
 }
 export async function openWithKey(raw,key){
   const o=parseEnvelope(raw);
   const plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(o.iv,12),additionalData:aad(o),tagLength:128},key,decode(o.data)));
-  try {return {key,salt:o.salt,items:validateItems(JSON.parse(dec.decode(plain)))};} finally {plain.fill(0);}
+  try {return {key,salt:o.salt,version:o.version,items:validateItems(JSON.parse(dec.decode(plain)))};} finally {plain.fill(0);}
 }
 export function generate(length=24) {
   if(!Number.isInteger(length)||length<16||length>128) throw Error('Length must be 16–128');

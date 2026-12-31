@@ -1,4 +1,4 @@
-import {MAX_FILE,parseEnvelope,newSalt,derive,seal,openVault,generate,deriveRawForDevice,encodeDeviceKey,importDeviceKey,openWithKey} from './crypto.mjs';
+import {CURRENT_VERSION,MAX_FILE,parseEnvelope,newSalt,derive,seal,openVault,generate,deriveRawForDevice,encodeDeviceKey,importDeviceKey,openWithKey} from './crypto.mjs';
 import {fillActive,safeOrigin} from './fill.mjs';
 import {filterEntries,categories,health} from './search.mjs';
 import {cloudAvailable,cloudRequest} from './cloud.mjs';
@@ -7,7 +7,7 @@ const keyName='passsphere.v1.encrypted';
 const fields=['title','username','category','password','url','notes'];
 let session=null, stored=null, pending=null, epoch=0, busy=false, editing=null, last=0, failures=0, retryAfter=0, storageOk=true,bioRequest=null;
 let favoritesOnly=false,idleMinutes=2,cloudAuto=false,cloudQueued=null,cloudRunning=false,cloudHistoryOpen=false;
-try{const n=Number(localStorage.getItem('passsphere.idle'));if([1,2,5,10].includes(n))idleMinutes=n;cloudAuto=localStorage.getItem('passsphere.cloudAuto')==='1';}catch{}
+try{const n=Number(localStorage.getItem('passsphere.idle'));if([1,2,5,10].includes(n))idleMinutes=n;}catch{}
 const idleMs=()=>idleMinutes*60000;
 const notify=message=>{$('notice').textContent=message;};
 function read(){try{return localStorage.getItem(keyName);}catch{storageOk=false;return null;}}
@@ -20,6 +20,7 @@ function gate(){
   $('unlockBtn').textContent=pending?'Verify & restore':stored?'Unlock vault':'Create vault';
   $('unlockBtn').disabled=!storageOk||busy;
   $('cloudRestoreBtn').hidden=!cloudAvailable();
+  $('lockedBackupBtn').hidden=!stored||busy;
   refreshBio();
 }
 function clearForm(){
@@ -65,9 +66,9 @@ async function refreshCloud(){
   if(!cloudAvailable())return;
   try{
     const result=await cloudRequest('status');
-    const connected=!!result.connected;
+    const connected=!!result.connected;if(!connected){cloudAuto=false;cloudQueued=null;}
     $('cloudStatus').textContent=connected?'Connected for this session':'Not connected — connect to authorize encrypted backups';
-    $('cloudConnect').disabled=connected;$('cloudNow').disabled=!connected;$('cloudDisconnect').disabled=!connected;$('cloudAuto').checked=cloudAuto;
+    $('cloudConnect').disabled=connected;$('cloudNow').disabled=!connected;$('cloudDisconnect').disabled=!connected;$('cloudAuto').checked=cloudAuto;$('cloudAuto').disabled=!connected;
   }catch{$('cloudStatus').textContent='Drive unavailable';}
 }
 async function queueCloud(raw){
@@ -78,12 +79,12 @@ async function queueCloud(raw){
     while(cloudQueued&&cloudAuto){
       const snapshot=cloudQueued;cloudQueued=null;
       const status=await cloudRequest('status');
-      if(!status.connected){$('cloudLast').textContent='Automatic backup paused — reconnect Google Drive.';break;}
+      if(!status.connected){cloudAuto=false;cloudQueued=null;$('cloudAuto').checked=false;$('cloudLast').textContent='Automatic backup paused — reconnect Google Drive.';break;}
       const result=await cloudRequest('upload',snapshot);
       $('cloudLast').textContent=result.ok?'Last encrypted backup: '+new Date().toLocaleString():'Backup failed; vault remains saved locally.';
-      if(!result.ok){cloudQueued=null;break;}
+      if(!result.ok){cloudAuto=false;cloudQueued=null;$('cloudAuto').checked=false;break;}
     }
-  }catch{$('cloudLast').textContent='Backup failed; vault remains saved locally.';}
+  }catch{cloudAuto=false;cloudQueued=null;$('cloudAuto').checked=false;$('cloudLast').textContent='Backup failed; vault remains saved locally.';}
   finally{cloudRunning=false;}
 }
 $('driveBtn').onclick=()=>{if(session&&!busy){clearForm();clearRotate();clearBio();clearPanels();$('cloudPanel').hidden=false;void refreshCloud();}};
@@ -104,7 +105,7 @@ $('cloudNow').onclick=async()=>{
 $('cloudAuto').onchange=()=>{
   if(!session)return;
   cloudAuto=$('cloudAuto').checked;
-  try{localStorage.setItem('passsphere.cloudAuto',cloudAuto?'1':'0');}catch{}
+  
   if(cloudAuto&&stored)void queueCloud(stored);else cloudQueued=null;
 };
 $('cloudDisconnect').onclick=async()=>{
@@ -170,7 +171,8 @@ $('bioForm').onsubmit=async e=>{
   let bytes;
   try{
     await openVault(original,password);
-    bytes=await deriveRawForDevice(password,salt);
+    if(ticket!==epoch||!session)return;
+    bytes=await deriveRawForDevice(password,salt,session.version);
     if(ticket!==epoch||!session)return;
     const id=crypto.randomUUID();bioRequest={id,ticket,kind:'enable'};expireBio(id,ticket);
     window.PassSphereAndroid.enrollBiometric(id,salt,encodeDeviceKey(bytes));
@@ -210,8 +212,8 @@ $('rotateForm').onsubmit=async e=>{
   const ticket=epoch,original=stored;busy=true;
   try{
     const verified=await openVault(original,old);
-    const salt=newSalt(),key=await derive(next,salt);
-    const raw=await seal(verified.items,key,salt);
+    const salt=newSalt(),key=await derive(next,salt,CURRENT_VERSION);
+    const raw=await seal(verified.items,key,salt,CURRENT_VERSION);
     if(ticket!==epoch||!session||Date.now()-last>=idleMs())return;
     write(raw,original);window.PassSphereAndroid?.disableBiometric?.();lock('Passphrase changed. Unlock with the new passphrase.');void automaticBackup(raw);
   }catch{if(ticket===epoch){failures++;retryAfter=Date.now()+Math.min(30000,1000*2**Math.min(failures,5));notify('Could not change the passphrase. No changes made.');}}
@@ -236,19 +238,25 @@ $('unlockForm').addEventListener('submit',async e=>{
     if(candidate||original){
       result=await openVault(candidate||original,password);
       if(ticket!==epoch||document.hidden)return;
-      if(candidate){
-        if(original&&!window.confirm('Replace the local vault with this verified backup? Export the current vault first if needed.')){pending=null;notify('Restore cancelled.');return;}
-        if(ticket!==epoch)return;
-        write(candidate,original);window.PassSphereAndroid?.disableBiometric?.();
+      if(candidate&&original&&!window.confirm('Replace the local vault with this verified backup? Export the current encrypted vault first if needed.')){pending=null;notify('Restore cancelled.');return;}
+      if(candidate||result.version!==CURRENT_VERSION){
+        let raw=candidate;
+        if(result.version!==CURRENT_VERSION){
+          const salt=newSalt(),key=await derive(password,salt,CURRENT_VERSION);
+          raw=await seal(result.items,key,salt,CURRENT_VERSION);
+          result={...result,salt,key,version:CURRENT_VERSION};
+        }
+        if(ticket!==epoch||document.hidden)return;
+        write(raw,original);window.PassSphereAndroid?.disableBiometric?.();
       }
     }else{
       if(password.length<16||password!==confirmation)throw Error('Choose a matching passphrase of 16 or more characters.');
-      const salt=newSalt(), k=await derive(password,salt);
-      const raw=await seal([],k,salt);
+      const salt=newSalt(), k=await derive(password,salt,CURRENT_VERSION);
+      const raw=await seal([],k,salt,CURRENT_VERSION);
       if(ticket!==epoch||document.hidden)return;
-      write(raw,null);result={key:k,salt,items:[]};
+      write(raw,null);result={key:k,salt,version:CURRENT_VERSION,items:[]};
     }
-    session=result;pending=null;failures=0;retryAfter=0;showVault();hideCloudHistory();notify('');if(candidate||!original)void automaticBackup(stored);
+    session=result;pending=null;failures=0;retryAfter=0;showVault();hideCloudHistory();notify('');if(stored!==original)void automaticBackup(stored);
   }catch(err){
     if(ticket!==epoch)return;
     if(candidate||original){failures++;retryAfter=Date.now()+Math.min(30000,1000*2**Math.min(failures,5));notify('Unable to unlock or restore. Check the passphrase and vault file.');}
@@ -321,10 +329,10 @@ function edit(id=null){
 }
 async function save(items,quiet=false){
   if(!session||busy)return false;
-  const ticket=epoch, {key,salt}=session, original=stored;
+  const ticket=epoch, {key,salt,version}=session, original=stored;
   busy=true;
   try{
-    const raw=await seal(items,key,salt);
+    const raw=await seal(items,key,salt,version);
     if(ticket!==epoch||!session||Date.now()-last>=idleMs())return false;
     write(raw,original);session.items=items;render();if(!quiet)notify('Vault saved.');void automaticBackup(raw);return true;
   }catch{if(ticket===epoch)notify('Unable to save. No changes written.');return false;}
@@ -352,8 +360,8 @@ $('master').oninput=()=>{$('masterStrength').textContent=stored||pending?'':stre
 $('password').oninput=()=>{$('entryStrength').textContent=strength($('password').value);};
 $('generate').onclick=()=>{if(session){$('password').value=generate();$('entryStrength').textContent=strength($('password').value);}};
 $('reveal').onclick=()=>{if(session){const p=$('password');p.type=p.type==='password'?'text':'password';$('reveal').textContent=p.type==='password'?'Show':'Hide';}};
-$('backupBtn').onclick=()=>{
-  if(!session||busy||!stored)return;
+function exportBackup(){
+  if(busy||!stored)return;
   const raw=stored;
   if(window.PassSphereAndroid?.exportEncrypted){window.PassSphereAndroid.exportEncrypted(raw);}
   else{
@@ -361,7 +369,9 @@ $('backupBtn').onclick=()=>{
     a.href=url;a.download='PassSphere-'+new Date().toISOString().slice(0,10)+'.passsphere';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
   notify('Encrypted backup prepared. Choose your Drive folder or upload the file to Google Drive.');
-};
+}
+$('backupBtn').onclick=()=>{if(session)exportBackup();};
+$('lockedBackupBtn').onclick=()=>{if(!session)exportBackup();};
 for(const type of ['pointerdown','keydown','touchstart'])document.addEventListener(type,e=>{if(e.isTrusted&&session){if(Date.now()-last>=idleMs())lock();else last=Date.now();}},{capture:true,passive:true});
 setInterval(()=>{if(session&&Date.now()-last>=idleMs())lock('Vault locked after inactivity.');},1000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(session||busy))lock();});

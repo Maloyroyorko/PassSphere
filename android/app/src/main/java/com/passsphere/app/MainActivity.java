@@ -39,7 +39,7 @@ import java.util.Set;
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://appassets.androidplatform.net";
     private static final int IMPORT=101, EXPORT=102, MAX=2000000;
-    private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs","/assets/search.mjs","/assets/cloud.mjs"));
+    private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs","/assets/search.mjs","/assets/cloud.mjs","/assets/vendor/scrypt.js","/assets/vendor/hmac.js","/assets/vendor/sha2.js","/assets/vendor/utils.js","/assets/vendor/_md.js","/assets/vendor/_u64.js"));
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private String pendingExport;
@@ -227,7 +227,7 @@ public final class MainActivity extends Activity {
                 if("https".equals(u.getScheme())&&"appassets.androidplatform.net".equals(u.getHost())&&u.getPort()==-1&&ASSETS.contains(u.getPath())){
                     WebResourceResponse response=loader.shouldInterceptRequest(u);
                     if(response!=null){
-                        if(u.getPath().endsWith(".mjs"))response.setMimeType("text/javascript");
+                        if(u.getPath().endsWith(".mjs")||u.getPath().endsWith(".js"))response.setMimeType("text/javascript");
                         return response;
                     }
                 }
@@ -273,13 +273,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->authenticateBio(id,salt,null,false));
         }
         @JavascriptInterface public void exportEncrypted(String raw){
-            if(raw==null||raw.length()>MAX)return;
-            try{
-                JSONObject o=new JSONObject(raw);
-                if(!"PassSphere".equals(o.optString("format"))||o.optInt("version")!=1||
-                   !"AES-256-GCM".equals(o.optString("cipher"))||!"PBKDF2-SHA256".equals(o.optString("kdf"))||
-                   o.optInt("iterations")!=600000||o.optString("data").length()<24)return;
-            }catch(Exception e){return;}
+            if(!DriveApi.encrypted(raw))return;
             runOnUiThread(()->{
                 if(pendingExport!=null)return;
                 pendingExport=raw;
