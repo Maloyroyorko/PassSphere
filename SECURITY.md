@@ -13,6 +13,10 @@ PassSphere is a local-first development preview, not an audited production passw
 - Unlock attempts receive a bounded local delay. This is not an offline guessing defense; use a long, randomly generated master passphrase.
 - Lock removes references to the key and entries and clears rendered secrets and editable fields. JavaScript garbage collection cannot guarantee memory erasure. System clipboard contents may retain explicitly copied values after locking.
 
+## Dependency checks
+
+The desktop build uses pinned transitive versions for tar, minimatch and semver after an initial build-tool audit. The updated npm lockfile audit reported zero known npm advisories at the time of checking. These overrides still require native packaging compatibility validation; the audit does not cover the Android SDK, the operating system or undisclosed issues.
+
 ## Threats and limitations
 
 Encryption protects a copied vault or encrypted snapshot against disclosure with a sufficiently strong passphrase. It does not protect against a compromised OS, malicious browser, keylogger, privileged memory inspection, tampered binaries, unauthorized access while unlocked or removal/rollback of ciphertext. Snapshot age must be checked by the user. Local storage may be lost when browser data or app data is cleared. Device storage permissions, WebView versions, OS lock handling and provider availability must be tested on supported platforms.

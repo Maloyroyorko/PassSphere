@@ -77,7 +77,7 @@ $('unlockForm').addEventListener('submit',async e=>{
       if(ticket!==epoch||document.hidden)return;
       write(raw,null);result={key:k,salt,items:[]};
     }
-    session=result;pending=null;failures=0;retryAfter=0;showVault();notify('');
+    session=result;pending=null;failures=0;retryAfter=0;showVault();notify('');if(candidate||!original)void automaticBackup(stored);
   }catch(err){
     if(ticket!==epoch)return;
     if(candidate||original){failures++;retryAfter=Date.now()+Math.min(30000,1000*2**Math.min(failures,5));notify('Unable to unlock or restore. Check the passphrase and vault file.');}
