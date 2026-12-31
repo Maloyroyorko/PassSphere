@@ -1,2 +1,113 @@
-# PassSphere
-PassSphere - A Secured Password Manager Application
+# ◈ PassSphere
+
+**A local-first encrypted password manager for desktop, browsers and Android.**
+
+Developed by **Maloy Roy Orko | Web Security Insights**.
+
+> Development preview (0.1.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+
+## Features
+
+- Create and unlock a private vault using a master passphrase.
+- Create, edit, search, categorize and delete login records and private notes.
+- Cryptographic password generator and explicit clipboard copy.
+- Manual lock, two-minute inactivity lock, lock on backgrounding, and desktop OS lock/suspend.
+- AES-256-GCM encrypted records and metadata; PBKDF2-HMAC-SHA-256 derives a non-extractable key with 600,000 iterations and a unique random salt.
+- Portable authenticated encrypted `.passsphere` backup files.
+- Desktop opt-in automatic versioned backups to a chosen folder (including a locally synced Google Drive folder).
+- Android system document picker for encrypted backup export and restore, including compatible cloud document providers when installed.
+- Minimal light/dark UI using the OS preference; no external assets, analytics, password capture, remote scripts, or broad website access.
+- Browser extension vaults require explicit copy; they do not read website passwords or inject content scripts.
+
+## Clients and builds
+
+| Client | Build/install |
+|---|---|
+| Windows, macOS, Linux | Electron desktop source; installer packaging configured |
+| Chrome, Edge, Brave, Opera, Vivaldi | Chromium MV3 package; unpacked developer installation |
+| Firefox | Firefox MV3 package; temporary developer installation |
+| Android | Android Gradle project; unsigned development/release build configuration |
+| Safari | Conversion required using Apple's Web Extension converter/Xcode; not yet tested or packaged |
+
+Other browsers and mobile browsers are not guaranteed to accept these packages. Browser-store distribution requires signing/review where applicable.
+
+### Desktop
+
+Install Node.js 24+ and npm. Clone this repository, then:
+
+```sh
+npm ci
+npm test
+npm start
+npm run build:desktop
+```
+
+The installer target is NSIS on Windows (custom installation location supported), DMG on macOS, and AppImage on Linux. Build on the corresponding OS. For production distribution, sign and verify the artifacts using your own signing identity.
+
+### Browser extensions
+
+```sh
+npm run build:extensions
+```
+
+- Chromium: open the browser's extensions management page, enable developer mode, select Load unpacked, and select `dist/chromium`.
+- Firefox: open `about:debugging#/runtime/this-firefox`, Load Temporary Add-on, then choose `dist/firefox/manifest.json`.
+- Safari: use the Chromium package as the source for Apple's conversion workflow. A native Apple project, platform testing and signing are still required.
+
+Each browser profile has its own encrypted vault. Closing the popup discards the unlocked session; opening it again requires the passphrase. No permissions to read browsing history or website contents are requested.
+
+### Android
+
+Install Android Studio, JDK 17, Android SDK 35 and Gradle 8.11.1. Open the `android` directory and sync the Gradle project. Then build and run on an emulator or device, or from the Android directory run:
+
+```sh
+gradle :app:assembleDebug
+```
+
+The debug APK is produced under `android/app/build/outputs/apk/debug/`. Keep Android System WebView updated. The debug APK is for evaluation, not trusted production distribution. Release builds need a separately protected signing key.
+
+## Google Drive backups
+
+**Google Drive is a backup destination, not the encryption provider.** PassSphere exports the same authenticated ciphertext stored locally; your passphrase and plaintext entries are never sent to Drive by this application.
+
+1. Create a vault and add a few synthetic entries.
+2. On desktop, choose **Encrypted backup** to save a snapshot, or select **Auto backup: off** and choose a folder that Google Drive for desktop actually syncs. Automatic mode writes distinct encrypted snapshots after saved changes and never overwrites previous backups. Confirm that the Drive client syncs the files; periodically remove old versions yourself.
+3. On Android, choose **Encrypted backup** and select Google Drive if the installed document provider offers it. Otherwise save locally and upload the encrypted file using Drive.
+4. In a browser, export the encrypted snapshot, then upload it with Google Drive. Use a browser download setting that asks where to save if you want to choose a synced folder.
+5. To restore, lock the vault, select **Restore encrypted backup**, choose the file, and enter that backup's master passphrase. If a local vault exists, replacement requires explicit confirmation after successful decryption.
+
+There is no direct Google OAuth/API sync, automatic Android/browser upload, linked cross-device session, merge, or rollback protection in this preview. Backups are snapshots. Every device retains its own vault; transfer explicitly. Old snapshots retain the old data and may be recoverable by anyone who has the corresponding passphrase. Losing the master passphrase means losing access.
+
+## Architecture
+
+```text
+                  PassSphere shared vault UI
+         +----------------+---------------+---------------+
+         | Desktop        | Browser        | Android       |
+         | Electron       | WebExtension   | local WebView |
+         +----------------+---------------+---------------+
+                              |
+              Web Crypto: PBKDF2 -> AES-GCM
+                              |
+          encrypted envelope in local platform storage
+                              |
+        explicit export / optional desktop folder backup
+                              |
+              local files / Google Drive sync provider
+```
+
+The native desktop bridge exposes only folder selection, backup status, disabling backups and encrypted snapshot writing. Android uses a local asset allowlist, screenshot protection, no Internet permission and a narrow encrypted export bridge.
+
+## Verification
+
+```sh
+npm test
+npm run build:extensions
+```
+
+The unit suite exercises encryption/decryption, wrong-passphrase rejection, modified ciphertext rejection, nonce and salt randomness, format validation, duplicate record IDs and password generation. Native package builds and device/browser integration require separate verification. See [SECURITY.md](SECURITY.md).
+
+## Credits
+
+**Maloy Roy Orko | Web Security Insights**  
+[GitHub](https://github.com/Maloyroyorko) · [Web Security Insights](https://www.websecurityinsights.my.id/)

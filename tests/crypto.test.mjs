@@ -1,0 +1,30 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {newSalt,derive,seal,openVault,parseEnvelope,generate,MAX_FILE,validateItems} from '../vault/crypto.mjs';
+const password='synthetic-master-passphrase-for-tests';
+const items=[{id:crypto.randomUUID(),title:'Example',username:'demo@example.invalid',password:'synthetic-secret',url:'https://example.invalid',notes:'<img src=x onerror=alert(1)>',category:'Test'}];
+const salt=newSalt();
+const key=await derive(password,salt);
+const raw=await seal(items,key,salt);
+test('encrypted round trip, no plaintext and non-extractable key',async()=>{
+  assert(!raw.includes('synthetic-secret'));assert(!raw.includes('demo@example.invalid'));assert.equal(key.extractable,false);
+  assert.deepEqual((await openVault(raw,password)).items,items);
+});
+test('wrong passphrase and ciphertext tampering rejected',async()=>{
+  await assert.rejects(openVault(raw,'incorrect'));
+  const o=JSON.parse(raw);o.data=(o.data[0]==='A'?'B':'A')+o.data.slice(1);
+  await assert.rejects(openVault(JSON.stringify(o),password));
+});
+test('fresh nonces and independent salts',async()=>{
+  assert.notEqual(parseEnvelope(raw).iv,parseEnvelope(await seal(items,key,salt)).iv);
+  assert.notEqual(newSalt(),newSalt());
+});
+test('unsupported parameters and oversized input rejected',()=>{
+  const o=JSON.parse(raw);o.iterations=1;
+  assert.throws(()=>parseEnvelope(JSON.stringify(o)));
+  assert.throws(()=>parseEnvelope('x'.repeat(MAX_FILE+1)));
+  assert.throws(()=>validateItems([...items,...items]));
+});
+test('generator produces bounded random passwords',()=>{
+  const a=generate(48),b=generate(48);assert.equal(a.length,48);assert.notEqual(a,b);assert.throws(()=>generate(2));
+});

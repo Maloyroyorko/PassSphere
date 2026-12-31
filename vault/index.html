@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>PassSphere</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="brand"><span class="mark" aria-hidden="true">◈</span><div>PassSphere<small>PRIVATE VAULT</small></div></div><div id="status" class="pill">Locked</div></header>
+<main>
+<section id="gate" class="gate"><div class="lockmark">◈</div><h1 id="gateTitle">Unlock your vault</h1><p id="gateText">Your secrets stay encrypted on this device.</p>
+<form id="unlockForm"><label>Master passphrase<input id="master" type="password" maxlength="1024" required autocomplete="off" spellcheck="false"></label><label id="confirmWrap" hidden>Confirm passphrase<input id="confirm" type="password" maxlength="1024" autocomplete="off"></label><button type="submit" class="primary" id="unlockBtn">Unlock vault</button></form>
+<button id="restoreBtn" class="secondary">Restore encrypted backup</button><input id="importFile" type="file" accept=".passsphere,application/json" hidden>
+<p class="muted">Keep your master passphrase safe. There is no password reset or recovery service.</p></section>
+<section id="workspace" class="workspace" hidden>
+<aside><div class="side-title">Workspace</div><button id="allBtn" class="nav selected">All entries <span id="count">0</span></button><button id="backupBtn" class="nav">Encrypted backup</button><button id="autoBackupBtn" class="nav" hidden>Auto backup: off</button><button id="lockBtn" class="nav">Lock vault</button><div class="side-foot">Local-first vault<br>Auto-lock after 2 minutes</div></aside>
+<div class="content"><div class="topline"><div><h1>Your vault</h1><p class="muted">Manage your logins and private notes.</p></div><button id="addBtn" class="primary">+ New entry</button></div><label class="search-label">Search entries<input id="search" type="search" placeholder="Search names, accounts, categories" autocomplete="off"></label><div id="entries" class="entries"></div>
+<div id="editor" class="editor" hidden><div class="topline"><h2 id="editorTitle">New entry</h2><button id="closeEditor" class="secondary">Close</button></div><form id="entryForm"><label>Title<input id="title" maxlength="200" required autocomplete="off"></label><div class="two"><label>Username / email<input id="username" maxlength="500" autocomplete="off"></label><label>Category<input id="category" maxlength="100" placeholder="Personal, Work…" autocomplete="off"></label></div><label>Password<div class="inline"><input id="password" type="password" maxlength="4096" autocomplete="off"><button type="button" id="reveal" class="secondary">Show</button><button type="button" id="generate" class="secondary">Generate</button></div></label><label>Website<input id="url" maxlength="2048" autocomplete="off"></label><label>Private notes<textarea id="notes" maxlength="10000" rows="3" autocomplete="off"></textarea></label><button type="submit" class="primary">Save entry</button></form></div></div>
+</section>
+<div id="notice" role="status" aria-live="polite"></div>
+</main><footer>Maloy Roy Orko <span>·</span> Web Security Insights</footer>
+<script type="module" src="app.mjs"></script></body></html>

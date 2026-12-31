@@ -1,0 +1,11 @@
+{
+  "name":"passsphere",
+  "version":"0.1.0",
+  "private":true,
+  "description":"Local-first encrypted personal password vault",
+  "author":"Maloy Roy Orko | Web Security Insights",
+  "main":"desktop/main.cjs",
+  "scripts":{"start":"electron .","test":"node --test tests/*.test.mjs","build:extensions":"node scripts/extensions.mjs","build:desktop":"electron-builder"},
+  "devDependencies":{"electron":"45.8.3","electron-builder":"26.18.0"},
+  "build":{"appId":"com.passsphere.desktop","productName":"PassSphere","files":["vault/**/*","desktop/**/*","package.json"],"win":{"target":"nsis"},"mac":{"target":"dmg"},"linux":{"target":"AppImage"},"nsis":{"oneClick":false,"allowToChangeInstallationDirectory":true}}
+}
