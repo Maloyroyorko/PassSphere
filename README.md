@@ -4,7 +4,7 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.4.2 source). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.4.2). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Features
 
@@ -21,18 +21,18 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Change the master passphrase with fresh salt and key; old backups retain their former passphrase.
 - Optional Android strong-biometric unlock on API 30+ using a local authentication-bound Keystore key.
 
-## Downloads — v0.4.1
+## Downloads — v0.4.2
 
-See [latest SAST and remediation report](security/SAST-v0.4.2.md). The download table below lists the prior published build until the new candidate passes release checks.
+See [latest SAST and remediation report](security/SAST-v0.4.2.md).
 
 | Platform | Download |
 |---|---|
-| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.1/PassSphere-Setup-0.4.1.exe) |
-| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.1/PassSphere-0.4.1-Android.apk) |
-| macOS, Linux, browser extensions | [All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.1) |
-| File integrity | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.1/SHA256SUMS.txt) |
+| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-Setup-0.4.2.exe) |
+| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-Android.apk) |
+| macOS, Linux, browser extensions | [All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.2) |
+| File integrity | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/SHA256SUMS.txt) |
 
-[Release notes](release-notes/v0.4.1.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53086474678)
+[Release notes](release-notes/v0.4.2.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53088312581)
 
 Development prerelease: desktop installers are unsigned; the APK is debug-signed.
 
