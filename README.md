@@ -6,6 +6,23 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 
 > Development candidate (0.4.2). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
+## Downloads — v0.4.2
+
+| Platform | Download |
+|---|---|
+| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-Setup-0.4.2.exe) |
+| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-Android.apk) |
+| Chrome, Edge, Brave, Opera, Vivaldi | [Chromium extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-chromium.zip) |
+| Firefox | [Firefox extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-firefox.zip) |
+| Safari | [Xcode project (ZIP; signing required)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-Safari-Xcode.zip) |
+| macOS | [DMG](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-macOS.dmg) |
+| Linux | [AppImage](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-Linux.AppImage) |
+| Integrity verification | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/SHA256SUMS.txt) |
+
+[All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.2) · [Release notes](release-notes/v0.4.2.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53088312581) · [Security report](security/SAST-v0.4.2.md)
+
+**Development prerelease:** desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. Physical-device, live Google Drive, production signing and independent assessment are not yet verified. See [owner validation](security/OWNER-VALIDATION.md).
+
 ## Features
 
 - Create and unlock a private vault using a master passphrase.
@@ -20,21 +37,6 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Browser extensions support opt-in, exact HTTPS origin autofill for simple same-origin POST login forms, with no credential capture, background page monitoring, or automatic submission.
 - Change the master passphrase with fresh salt and key; old backups retain their former passphrase.
 - Optional Android strong-biometric unlock on API 30+ using a local authentication-bound Keystore key.
-
-## Downloads — v0.4.2
-
-See [latest SAST and remediation report](security/SAST-v0.4.2.md).
-
-| Platform | Download |
-|---|---|
-| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-Setup-0.4.2.exe) |
-| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-Android.apk) |
-| macOS, Linux, browser extensions | [All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.2) |
-| File integrity | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/SHA256SUMS.txt) |
-
-[Release notes](release-notes/v0.4.2.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53088312581)
-
-Development prerelease: desktop installers are unsigned; the APK is debug-signed.
 
 ## Clients and builds
 
