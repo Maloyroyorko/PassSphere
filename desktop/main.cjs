@@ -4,7 +4,7 @@ const {pathToFileURL}=require('node:url');
 const fs=require('node:fs/promises');
 const {randomUUID,createHash}=require('node:crypto');
 app.enableSandbox();
-let win, backupFolder=null, driveBusy=false,driveToken=null,driveFileIds=new Set(),driveGeneration=0;
+let win, backupFolder=null, driveBusy=false,driveToken=null,driveConnection=null,driveFileIds=new Set(),driveGeneration=0;
 const drive=require('./drive.cjs');
 const settings=()=>path.join(app.getPath('userData'),'backup-folder.json');
 const vaultURL=pathToFileURL(path.join(__dirname,'../vault/index.html')).href;
@@ -38,11 +38,11 @@ async function registerBackup(){
     setTimeout(()=>{if(generation===copyGeneration)clearCopied();},30000).unref();
     return true;
   });
-  ipcMain.handle('drive:request',async(e,action,payload)=>{
+  ipcMain.handle('drive:request',async(e,action,payload,connection)=>{
     if(!trusted(e))return {ok:false,error:'Unavailable'};
-    if(action==='status')return {ok:true,connected:!!driveToken};
+    if(action==='status')return {ok:true,connected:!!driveToken,connection:driveConnection};
     if(action==='disconnect'){
-      const token=driveToken;driveToken=null;driveFileIds.clear();driveGeneration++;
+      const token=driveToken;driveToken=null;driveConnection=null;driveFileIds.clear();driveGeneration++;
       if(!token)return {ok:true};
       try{return {ok:await drive.revoke(token),error:'Disconnected locally; revoke access in Google Account settings if needed.'};}
       catch{return {ok:false,error:'Disconnected locally; revoke access in Google Account settings if needed.'};}
@@ -65,13 +65,14 @@ async function registerBackup(){
         }finally{await file.close();}
         const token=await drive.authorize(config,url=>shell.openExternal(url));
         if(generation!==driveGeneration){await drive.revoke(token).catch(()=>{});return {ok:false,error:'Connection cancelled'};}
-        driveToken=token;return {ok:true};
+        driveToken=token;driveConnection=randomUUID();return {ok:true};
       }
       if(!driveToken)return {ok:false,error:'Reconnect Google Drive'};
       const token=driveToken;
       if(action==='upload'){
+        if(!driveConnection||connection!==driveConnection)return {ok:false,error:'Drive connection changed; authorize again'};
         const canonical=await canonicalEnvelope(payload);
-        if(!canonical||generation!==driveGeneration||token!==driveToken)return {ok:false,error:'Invalid encrypted snapshot or disconnected'};
+        if(!canonical||generation!==driveGeneration||token!==driveToken||connection!==driveConnection)return {ok:false,error:'Invalid encrypted snapshot or disconnected'};
         await drive.upload(canonical,token);return {ok:generation===driveGeneration};
       }
       if(action==='list'){
@@ -83,7 +84,7 @@ async function registerBackup(){
         return {ok:true,raw};
       }
       return {ok:false,error:'Unsupported Drive action'};
-    }catch{if(action!=='connect'&&generation===driveGeneration){driveToken=null;driveFileIds.clear();}return {ok:false,error:'Drive operation failed; reconnect or try again later.'};}
+    }catch{if(action!=='connect'&&generation===driveGeneration){driveToken=null;driveConnection=null;driveFileIds.clear();driveGeneration++;}return {ok:false,error:'Drive operation failed; reconnect or try again later.'};}
     finally{driveBusy=false;}
   });
   ipcMain.handle('backup:write',async(e,raw)=>{

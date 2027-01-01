@@ -42,6 +42,9 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm audit --audit-level=moderate
       - run: npm ci
+      - name: Native Electron smoke test
+        if: matrix.os == 'ubuntu-latest'
+        run: xvfb-run -a node tests/desktop-smoke.mjs
       - run: npm run build:desktop -- --publish never
       - run: node scripts/checksums.mjs dist
       - uses: actions/upload-artifact@v4

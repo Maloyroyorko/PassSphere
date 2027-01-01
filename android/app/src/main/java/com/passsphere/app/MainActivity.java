@@ -46,7 +46,7 @@ import java.util.Set;
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://appassets.androidplatform.net";
     private static final int IMPORT=101, EXPORT=102, MAX=2000000;
-    private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs","/assets/search.mjs","/assets/cloud.mjs","/assets/vendor/scrypt.js","/assets/vendor/hmac.js","/assets/vendor/sha2.js","/assets/vendor/utils.js","/assets/vendor/_md.js","/assets/vendor/_u64.js"));
+    private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs","/assets/search.mjs","/assets/cloud.mjs","/assets/storage.mjs","/assets/vendor/scrypt.js","/assets/vendor/hmac.js","/assets/vendor/sha2.js","/assets/vendor/utils.js","/assets/vendor/_md.js","/assets/vendor/_u64.js"));
     private WebView web;
     private boolean importPending;
     private final AtomicReference<String> importResult=new AtomicReference<>();
@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
     private int clipboardGeneration;
     private String pendingExport;
     private static final int DRIVE_AUTH=103;
-    private String driveToken,driveConnectId;
+    private String driveToken,driveConnectId,driveConnection;
     private boolean driveBusy;
     private int driveGeneration;
     private final Set<String> driveFileIds=new HashSet<>();
@@ -75,16 +75,16 @@ public final class MainActivity extends Activity {
         if(r==null||r.getAccessToken()==null||r.getGrantedScopes()==null||!r.getGrantedScopes().contains(DriveApi.SCOPE)){
             driveFinish(id,driveResult(false,"Google Drive permission was not granted"));return;
         }
-        driveToken=r.getAccessToken();driveFinish(id,driveResult(true,null));
+        driveToken=r.getAccessToken();driveConnection=java.util.UUID.randomUUID().toString();driveFinish(id,driveResult(true,null));
     }
-    private void driveRequestOnUi(String id,String action,String payload){
+    private void driveRequestOnUi(String id,String action,String payload,String connection){
         if("status".equals(action)){
-            JSONObject result=driveResult(true,null);try{result.put("connected",driveToken!=null);}catch(Exception ignored){}
+            JSONObject result=driveResult(true,null);try{result.put("connected",driveToken!=null);result.put("connection",driveConnection==null?JSONObject.NULL:driveConnection);}catch(Exception ignored){}
             driveResponse(id,result);return;
         }
         if("disconnect".equals(action)){
             if(driveBusy){driveResponse(id,driveResult(false,"Wait for the active Drive operation"));return;}
-            driveToken=null;driveFileIds.clear();driveGeneration++;driveBusy=true;
+            driveToken=null;driveConnection=null;driveFileIds.clear();driveGeneration++;driveBusy=true;
             try{
                 Identity.getAuthorizationClient(this).revokeAccess(RevokeAccessRequest.builder().setScopes(Collections.singletonList(new Scope(DriveApi.SCOPE))).build())
                     .addOnSuccessListener(this,unused->driveFinish(id,driveResult(true,null)))
@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if(driveToken==null){driveFinish(id,driveResult(false,"Reconnect Google Drive"));return;}
-        if(("upload".equals(action)&&!DriveApi.encrypted(payload))||("download".equals(action)&&!driveFileIds.contains(payload))||!("upload".equals(action)||"download".equals(action)||"list".equals(action))){
+        if(("upload".equals(action)&&(driveConnection==null||!driveConnection.equals(connection)||!DriveApi.encrypted(payload)))||("download".equals(action)&&!driveFileIds.contains(payload))||!("upload".equals(action)||"download".equals(action)||"list".equals(action))){
             driveFinish(id,driveResult(false,"Invalid Drive request"));return;
         }
         String token=driveToken;int generation=driveGeneration;
@@ -125,7 +125,7 @@ public final class MainActivity extends Activity {
             final JSONObject result=response;
             runOnUiThread(()->{
                 if(generation!=driveGeneration){driveFinish(id,driveResult(false,"Disconnected"));return;}
-                if(!result.optBoolean("ok")){driveToken=null;driveFileIds.clear();}
+                if(!result.optBoolean("ok")){driveToken=null;driveConnection=null;driveFileIds.clear();driveGeneration++;}
                 else if("list".equals(action)){
                     driveFileIds.clear();JSONArray files=result.optJSONArray("files");
                     if(files!=null)for(int i=0;i<files.length();i++){JSONObject file=files.optJSONObject(i);if(file!=null)driveFileIds.add(file.optString("id"));}
@@ -257,9 +257,9 @@ public final class MainActivity extends Activity {
         web.loadUrl(ORIGIN+"/assets/index.html");
     }
     public final class BackupBridge {
-        @JavascriptInterface public void driveRequest(String id,String action,String payload){
+        @JavascriptInterface public void driveRequest(String id,String action,String payload,String connection){
             if(!validBioId(id)||action==null||payload==null||payload.length()>MAX)return;
-            runOnUiThread(()->driveRequestOnUi(id,action,payload));
+            runOnUiThread(()->driveRequestOnUi(id,action,payload,connection));
         }
         @JavascriptInterface public String takeDriveResult(String id){
             if(!validBioId(id))return "{}";
@@ -367,5 +367,5 @@ public final class MainActivity extends Activity {
     }
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
     @Override protected void onPause(){if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('passsphere-lock'))",null);super.onPause();}
-    @Override protected void onDestroy(){driveToken=null;driveGeneration++;driveResults.clear();if(bioCancel!=null)bioCancel.cancel();pendingExport=null;importResult.set(null);clearCopied();bioGeneration++;if(web!=null){web.removeJavascriptInterface("PassSphereAndroid");web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){driveToken=null;driveConnection=null;driveGeneration++;driveResults.clear();if(bioCancel!=null)bioCancel.cancel();pendingExport=null;importResult.set(null);clearCopied();bioGeneration++;if(web!=null){web.removeJavascriptInterface("PassSphereAndroid");web.destroy();web=null;}super.onDestroy();}
 }

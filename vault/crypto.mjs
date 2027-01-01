@@ -32,12 +32,12 @@ function header(salt,version){
   throw Error('Unsupported vault version');
 }
 const aad=o=>enc.encode(JSON.stringify(header(o.salt,o.version)));
-export async function derive(password,salt,version=1){
+export async function derive(password,salt,version=CURRENT_VERSION){
   const bytes=await deriveRawForDevice(password,salt,version);
   try{return await crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['encrypt','decrypt']);}
   finally{bytes.fill(0);}
 }
-export async function deriveRawForDevice(password,salt,version=1){
+export async function deriveRawForDevice(password,salt,version=CURRENT_VERSION){
   if(typeof password!=='string'||password.length<1||password.length>1024)throw Error('Invalid password length');
   const saltBytes=decode(salt,16);
   if(deriving)throw Error('Key derivation already running');
@@ -71,7 +71,7 @@ export function validateItems(items) {
   }
   return items.map(({id,title,username,password,url,notes,category,favorite,accessed})=>({id,title,username,password,url,notes,category,...(favorite!==undefined?{favorite}:{}),...(accessed!==undefined?{accessed}:{})}));
 }
-export async function seal(items,key,salt,version=1) {
+export async function seal(items,key,salt,version=CURRENT_VERSION) {
   const iv=random(12);
   const plaintext=enc.encode(JSON.stringify(validateItems(items)));
   if(plaintext.length>1_400_000){plaintext.fill(0);throw Error('Vault is full');}

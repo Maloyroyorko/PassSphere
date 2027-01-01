@@ -1,4 +1,7 @@
 plugins { id 'com.android.application' }
+def signingVars = ['PASSSPHERE_KEYSTORE','PASSSPHERE_STORE_PASSWORD','PASSSPHERE_KEY_ALIAS','PASSSPHERE_KEY_PASSWORD']
+def ownerSigning = signingVars.every { System.getenv(it) }
+if (signingVars.any { System.getenv(it) } && !ownerSigning) throw new GradleException('Incomplete owner signing configuration')
 android {
     namespace 'com.passsphere.app'
     compileSdk 35
@@ -6,8 +9,19 @@ android {
         applicationId 'com.passsphere.app'
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName '0.4.1'
+        versionCode 6
+        versionName '0.4.2'
+    }
+    if (ownerSigning) {
+        signingConfigs {
+            owner {
+                storeFile file(System.getenv('PASSSPHERE_KEYSTORE'))
+                storePassword System.getenv('PASSSPHERE_STORE_PASSWORD')
+                keyAlias System.getenv('PASSSPHERE_KEY_ALIAS')
+                keyPassword System.getenv('PASSSPHERE_KEY_PASSWORD')
+            }
+        }
+        buildTypes { release { signingConfig signingConfigs.owner } }
     }
     sourceSets.main.assets.srcDirs = ['../../vault']
 }

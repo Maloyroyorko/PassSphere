@@ -4,7 +4,7 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.4.1). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.4.2 source). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Features
 
@@ -23,7 +23,7 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 
 ## Downloads — v0.4.1
 
-See [SAST and remediation report](security/SAST-v0.4.1.md).
+See [latest SAST and remediation report](security/SAST-v0.4.2.md). The download table below lists the prior published build until the new candidate passes release checks.
 
 | Platform | Download |
 |---|---|

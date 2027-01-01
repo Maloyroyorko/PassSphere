@@ -1,0 +1,88 @@
+name: Owner-controlled production signing
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+      - name: Build and verify owner-signed APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          PASSSPHERE_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          PASSSPHERE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PASSSPHERE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_B64:?missing keystore}" "${PASSSPHERE_STORE_PASSWORD:?missing password}" "${PASSSPHERE_KEY_ALIAS:?missing alias}" "${PASSSPHERE_KEY_PASSWORD:?missing key password}" "${ANDROID_CERT_SHA256:?missing certificate fingerprint}"
+          umask 077
+          export PASSSPHERE_KEYSTORE="$RUNNER_TEMP/passsphere-owner.keystore"
+          trap 'rm -f "$PASSSPHERE_KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$PASSSPHERE_KEYSTORE"
+          unset ANDROID_KEYSTORE_B64
+          gradle -p android :app:lintRelease :app:assembleRelease
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signing-check.txt"
+          actual=$(awk -F': ' '/Signer #1 certificate SHA-256 digest/{print $2;exit}' "$RUNNER_TEMP/signing-check.txt")
+          expected=$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          test -n "$actual" && test "$actual" = "$expected"
+          mkdir -p signed
+          cp "$apk" signed/PassSphere-owner-signed.apk
+          (cd signed && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: owner-signed-android
+          path: signed/
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    environment: production-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+      - name: Build and verify owner-signed EXE
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+          WINDOWS_CERT_THUMBPRINT: ${{ vars.WINDOWS_CERT_THUMBPRINT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!$env:CSC_LINK -or !$env:CSC_KEY_PASSWORD -or !$env:WINDOWS_CERT_THUMBPRINT) { throw 'Missing owner signing configuration' }
+          npm run build:desktop -- --publish never --config.forceCodeSigning=true
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          $file = @(Get-ChildItem dist -Filter '*.exe')
+          if ($file.Count -ne 1) { throw 'Expected one installer' }
+          $signature = Get-AuthenticodeSignature $file[0].FullName
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne ($env:WINDOWS_CERT_THUMBPRINT -replace '\s','')) { throw 'Signature or expected publisher verification failed' }
+          New-Item -ItemType Directory -Path signed | Out-Null
+          Copy-Item $file[0].FullName signed/PassSphere-owner-signed.exe
+          (Get-FileHash signed/PassSphere-owner-signed.exe -Algorithm SHA256).Hash + '  PassSphere-owner-signed.exe' | Set-Content signed/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: owner-signed-windows
+          path: signed/

@@ -12,8 +12,8 @@ for(const file of files){
 const app=await src('vault/app.mjs'),html=await src('vault/index.html'),crypto=await src('vault/crypto.mjs'),desktop=await src('desktop/main.cjs'),drive=await src('desktop/drive.cjs'),android=await src('android/app/src/main/java/com/passsphere/app/MainActivity.java'),api=await src('android/app/src/main/java/com/passsphere/app/DriveApi.java'),manifest=await src('android/app/src/main/AndroidManifest.xml'),extension=await src('scripts/extensions.mjs'),fill=await src('vault/fill.mjs');
 requireRule('Vault strict CSP',html.includes("default-src 'none'; script-src 'self'")&&html.includes("connect-src 'none'")&&html.includes("form-action 'none'"));
 requireRule('Existing vault reauthentication',app.includes('await openVault(original,currentPassword)')&&html.includes('id="currentMaster"'));
-requireRule('Ciphertext-only local persistence/export',app.includes('localStorage.setItem(keyName,raw)')&&app.includes('JSON.stringify(parseEnvelope(stored))'));
-requireRule('Queued upload stops on lock',app.includes('if(!cloudAuto||!session)break')&&app.includes('cloudAuto=false;cloudQueued=null;'));
+requireRule('Ciphertext-only local persistence/export',app.includes('commitCiphertext({storage:localStorage')&&app.includes('JSON.stringify(parseEnvelope(stored))'));
+requireRule('Queued upload stops on lock',app.includes('s.consent===cloudConsent&&s.ticket===epoch')&&app.includes('if(!live(snapshot))continue'));
 requireRule('Single active KDF',crypto.includes('if(deriving)throw')&&crypto.includes('deriving=false;}'));
 requireRule('Authenticated encryption and non-extractable key',crypto.includes("name:'AES-GCM'")&&crypto.includes('tagLength:128')&&crypto.includes('false,[\'encrypt\',\'decrypt\']'));
 requireRule('Desktop isolated sandbox',desktop.includes('nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false'));
@@ -30,4 +30,7 @@ requireRule('Android native network denies redirects',api.includes('setInstanceF
 requireRule('Android sensitive clipboard & autofill disabled',android.includes('android.content.extra.IS_SENSITIVE')&&android.includes('IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS'));
 requireRule('Extension narrowly scoped permissions',extension.includes("manifest.permissions=['clipboardWrite','activeTab','scripting']")&&!extension.includes('host_permissions'));
 requireRule('Autofill explicit top-frame visible HTTPS match',fill.includes("document.visibilityState!=='visible'")&&fill.includes('location.origin!==expected')&&fill.includes('allFrames:false'));
+requireRule('Cross-window exclusive compare-and-write',(await src('vault/storage.mjs')).includes("locks.request('passsphere.vault.write'")&&app.includes('valid:()=>ticket===epoch'));
+requireRule('Native Drive connection binding',desktop.includes('connection!==driveConnection')&&android.includes('!driveConnection.equals(connection)'));
+requireRule('Current derivation format default',crypto.includes('version=CURRENT_VERSION'));
 console.log('Static security invariants passed: '+checks);

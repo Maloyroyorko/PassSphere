@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 test.setTimeout(90000);
 const root=new URL('../vault/',import.meta.url);
-const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.mjs','app.mjs'],['/crypto.mjs','crypto.mjs'],['/fill.mjs','fill.mjs'],['/search.mjs','search.mjs'],['/cloud.mjs','cloud.mjs'],['/style.css','style.css']]);
+const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.mjs','app.mjs'],['/crypto.mjs','crypto.mjs'],['/fill.mjs','fill.mjs'],['/search.mjs','search.mjs'],['/cloud.mjs','cloud.mjs'],['/storage.mjs','storage.mjs'],['/style.css','style.css']]);
 for(const name of ['scrypt','hmac','sha2','utils','_md','_u64'])assets.set('/vendor/'+name+'.js','vendor/'+name+'.js');
 let server,base;
 test.beforeAll(async()=>{
@@ -114,7 +114,7 @@ test('Drive history restore stages ciphertext and still requires its master pass
 });
 test('legacy backup upgrades with a fresh salt only after successful passphrase authentication',async({page})=>{
   const {newSalt,derive,seal}=await import('../vault/crypto.mjs');
-  const salt=newSalt(),key=await derive(old,salt);
+  const salt=newSalt(),key=await derive(old,salt,1);
   const raw=await seal([],key,salt,1);
   await page.goto(base);
   await page.locator('#importFile').setInputFiles({name:'legacy.passsphere',mimeType:'application/json',buffer:Buffer.from(raw)});
@@ -144,4 +144,50 @@ test('existing vault replacement requires the current local passphrase',async({p
   await expect(page.locator('#notice')).toContainText('Unable to unlock',{timeout:15000});
   expect(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'))).toBe(original);
   await expect(page.locator('#status')).toHaveText('Locked');
+});
+test('stale auto-backup consent cannot upload across lock and renewed connection',async({page})=>{
+  await page.addInitScript(()=>{
+    window.backupTest={connection:'connection-a',defer:false,resolve:null,uploads:[]};
+    window.PassSphereDesktop={
+      backupStatus:async()=>false,writeBackup:async()=> 'disabled',
+      driveRequest:async(action,payload,connection)=>{
+        const t=window.backupTest;
+        if(action==='status'){
+          if(t.defer){t.defer=false;return new Promise(resolve=>{t.resolve=resolve;});}
+          return {ok:true,connected:true,connection:t.connection};
+        }
+        if(action==='upload'){t.uploads.push({connection,payload});return {ok:connection===t.connection};}
+        return {ok:false};
+      }
+    };
+  });
+  await page.goto(base);await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#driveBtn').click();await expect(page.locator('#cloudAuto')).toBeEnabled();
+  await page.evaluate(()=>window.backupTest.defer=true);
+  await page.locator('#cloudAuto').check();
+  await expect.poll(()=>page.evaluate(()=>typeof window.backupTest.resolve)).toBe('function');
+  await page.locator('#lockBtn').click();
+  await page.evaluate(()=>window.backupTest.connection='connection-b');
+  await page.locator('#master').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#driveBtn').click();await expect(page.locator('#cloudAuto')).toBeEnabled();
+  await page.locator('#cloudAuto').check();
+  await page.evaluate(()=>window.backupTest.resolve({ok:true,connected:true,connection:'connection-a'}));
+  await expect.poll(()=>page.evaluate(()=>window.backupTest.uploads.map(x=>x.connection))).toEqual(['connection-b']);
+});
+test('cancel staged restore clears passphrases and preserves current vault',async({page})=>{
+  const {newSalt,derive,seal}=await import('../vault/crypto.mjs');
+  const salt=newSalt(),key=await derive(next,salt,1),raw=await seal([],key,salt,1);
+  await page.goto(base);await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  const original=await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'));
+  await page.locator('#lockBtn').click();
+  await page.locator('#importFile').setInputFiles({name:'candidate.passsphere',mimeType:'application/json',buffer:Buffer.from(raw)});
+  await expect(page.locator('#cancelRestoreBtn')).toBeVisible();
+  await page.locator('#master').fill(next);await page.locator('#currentMaster').fill(old);
+  await page.locator('#cancelRestoreBtn').click();
+  await expect(page.locator('#master')).toHaveValue('');await expect(page.locator('#currentMaster')).toHaveValue('');
+  await expect(page.locator('#gateTitle')).toHaveText('Unlock your vault');
+  expect(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'))).toBe(original);
 });

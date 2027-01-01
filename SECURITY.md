@@ -44,3 +44,7 @@ Source code, salt and KDF parameters are public by design. A copied vault permit
 ## v0.4.1 targeted SAST and remediation
 
 See [security/SAST-v0.4.1.md](security/SAST-v0.4.1.md) for the first-party source review, static rule checks, and residual limitations.
+
+## v0.4.2 follow-up
+
+See [the second security review](security/SAST-v0.4.2.md) and [owner validation](security/OWNER-VALIDATION.md). Browser writes use exclusive locks and compare-and-write; native Drive uploads are bound to a specific authorization. Physical device, real OAuth and independent assurance remain outstanding.
