@@ -36,7 +36,7 @@ async function registerBackup(){
     if(!trusted(e))return 'failed';
     const canonical=await canonicalEnvelope(raw);if(!canonical||!trusted(e))return 'failed';
     try{
-      const result=await nativeDialog(()=>dialog.showSaveDialog(win,{title:'Save encrypted PassSphere backup',defaultPath:'PassSphere-'+new Date().toISOString().slice(0,10)+'.passsphere',filters:[{name:'Encrypted vault',extensions:['passsphere']}]}));
+      const result=await nativeDialog(()=>dialog.showSaveDialog(win,{title:'Save encrypted PassSphere backup',defaultPath:'PassSphere-'+new Date().toISOString().replace(/[:.]/g,'-')+'.passsphere',filters:[{name:'Encrypted vault',extensions:['passsphere']}]}));
       if(result.canceled||!result.filePath)return 'cancelled';
       await fs.writeFile(result.filePath,canonical,{flag:'wx',mode:0o600});return 'saved';
     }catch{return 'failed';}

@@ -4,7 +4,7 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.4.3). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.4.4 source; 0.4.3 published pending verification). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Downloads — v0.4.3
 
@@ -30,7 +30,9 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Cryptographic password generator and explicit clipboard copy. Desktop and Android attempt to clear unchanged copied text after 30 seconds; Android marks clips sensitive. Browser clipboard controls and OS history remain outside the app’s control.
 - Manual lock, configurable 1/2/5/10-minute inactivity lock (two-minute default), lock when leaving the app, and OS lock/suspend. In 0.4.3, app-owned file dialogs do not prematurely lock or extend the inactivity deadline.
 - AES-256-GCM encrypted records and metadata; scrypt derives a non-extractable key using 64 MiB memory (N=65536, r=8, p=2) and a unique random salt. Legacy PBKDF2 vaults upgrade after master-passphrase authentication.
-- Portable authenticated encrypted `.passsphere` backup files.
+- Portable authenticated encrypted `.passsphere` backup files (export only after unlocking in 0.4.4).
+- Persistent local progressive failed-attempt delays with countdown; fifth failed attempt waits 60 seconds, subsequent failures up to 15 minutes. This is local UI throttling, not offline cryptographic protection.
+- Favorites filtering is read-only; favorite/recent-use metadata saves locally without automatic backup generation.
 - Desktop opt-in automatic versioned backups to a chosen folder (including a locally synced Google Drive folder).
 - Android system document picker for encrypted backup export and restore, including compatible cloud document providers when installed.
 - Minimal light/dark UI using the OS preference; no external assets, analytics, password capture, remote scripts, or broad website access.
@@ -97,7 +99,7 @@ The debug APK is produced under `android/app/build/outputs/apk/debug/`. Keep And
 
 Desktop and Android support **Google Drive backups** for user-authorized encrypted snapshots through Google OAuth. Connect, back up now, enable automatic backup after saved changes, or disconnect. The locked screen provides Restore from Google Drive with the 100 newest accessible matching snapshots. Restoration always requires the original backup master passphrase, and replacing an existing vault additionally requires its current master passphrase and confirmation. The app never sends the passphrase or decrypted entries to Drive.
 
-Desktop setup: Setup: enable Drive API in your own Google Cloud project, configure the consent screen and test users, create a **Desktop app** OAuth client, download its client JSON, and select that file when prompted. Authentication uses the external browser, a loopback callback with state and PKCE, and the narrow `drive.file` scope. Access tokens are held only in memory for the current upload; no refresh token is persisted. Actual Google authorization requires your own configured client and account.
+Desktop setup: enable Drive API in your own Google Cloud project, configure the consent screen and test users, create a **Desktop app** OAuth client, download its client JSON, and select that file when prompted. Authentication uses the external browser, a loopback callback with state and PKCE, and the narrow `drive.file` scope. Access tokens are held only in memory for the current upload; no refresh token is persisted. Actual Google authorization requires your own configured client and account.
 
 Android setup: in the same Google Cloud project, enable Drive API, configure your consent screen and test users, create an Android OAuth client for package `com.passsphere.app` and register the SHA-1 of the signing certificate used by the APK. Install on a Google Play Services compatible device. Open the vault, choose Google Drive backups, connect and grant the narrow file scope. The app holds the access token only in memory while running. Reconnect after expiration or restart; opt-in automatic snapshots run after saved changes while authorized; automatic upload is disabled when the vault locks; re-enable after unlocking and connecting. Manual encrypted file export remains available. A debug APK uses a build-specific signing key; register a stable production signing identity for distribution. OAuth clients in the same Cloud project must be tested for cross-device file visibility.
 

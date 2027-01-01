@@ -128,7 +128,7 @@ test('legacy backup upgrades with a fresh salt only after successful passphrase 
   const migrated=JSON.parse(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted')));
   expect(migrated.version).toBe(2);expect(migrated.salt).not.toBe(salt);
   await page.locator('#lockBtn').click();
-  await expect(page.locator('#lockedBackupBtn')).toBeVisible();
+  await expect(page.locator('#lockedBackupBtn')).toHaveCount(0);
 });
 
 test('existing vault replacement requires the current local passphrase',async({page})=>{
@@ -211,4 +211,46 @@ test('native picker preserves unlock below two minutes and never extends inactiv
   await expect(page.locator('#status')).toHaveText('Unlocked');
   await page.evaluate(()=>window.dispatchEvent(new Event('passsphere-lock')));
   await expect(page.locator('#status')).toHaveText('Locked');
+});
+
+
+test('wrong passphrase lockout grows and survives reload; locked export is absent',async({page})=>{
+  await page.clock.install();
+  await page.goto(base);
+  await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#lockBtn').click();
+  await expect(page.locator('#lockedBackupBtn')).toHaveCount(0);
+  await expect(page.locator('#backupBtn')).toBeHidden();
+  for(const delay of [2000,4000,8000,16000,60000]){
+    await page.locator('#master').fill('synthetic-wrong-passphrase');await page.locator('#unlockBtn').click();
+    await expect(page.locator('#attemptStatus')).toContainText('Retry in');
+    await expect(page.locator('#unlockBtn')).toBeDisabled();
+    if(delay===60000){
+      await page.reload();await expect(page.locator('#unlockBtn')).toBeDisabled();
+      await page.clock.fastForward(30000);await expect(page.locator('#unlockBtn')).toBeDisabled();
+      await page.clock.fastForward(31000);
+    }else await page.clock.fastForward(delay+1000);
+    await expect(page.locator('#unlockBtn')).toBeEnabled();
+  }
+  await page.locator('#master').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#lockBtn').click();await expect(page.locator('#attemptStatus')).toHaveText('');
+});
+
+test('favorite filter and star never trigger backup; locked UI cannot export',async({page})=>{
+  await page.addInitScript(()=>{
+    window.backupCalls=0;
+    window.PassSphereDesktop={backupStatus:async()=>true,writeBackup:async()=>{window.backupCalls++;return 'saved';},exportBackup:async()=>{window.backupCalls++;return 'saved';}};
+  });
+  await page.goto(base);await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#addBtn').click();await page.locator('#title').fill('Example');await page.locator('#password').fill('synthetic-password');await page.locator('#entryForm button[type=submit]').click();
+  await expect(page.locator('#entries')).toContainText('Example');
+  const before=await page.evaluate(()=>window.backupCalls);
+  await page.getByRole('button',{name:'Add favorite'}).click();await expect(page.getByRole('button',{name:'Remove favorite'})).toBeVisible();
+  await page.locator('#favoriteBtn').click();await expect(page.locator('#entries')).toContainText('Example');
+  expect(await page.evaluate(()=>window.backupCalls)).toBe(before);
+  await page.locator('#lockBtn').click();await page.locator('#backupBtn').evaluate(b=>b.click());
+  expect(await page.evaluate(()=>window.backupCalls)).toBe(before);
 });
