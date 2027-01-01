@@ -71,3 +71,16 @@ test('concurrent key derivation is rejected and guard releases after completion'
  await a;
  const key=await derive(password,newSalt(),1);assert.equal(key.extractable,false);
 });
+
+
+test('all record fields including source-code notes are ciphertext; salt is authenticated public metadata',async()=>{
+  const marker='const privateSourceCode = "synthetic-only";';
+  const record={...items[0],title:'Synthetic private title',notes:marker};
+  const encrypted=await seal([record],key,salt);
+  const envelope=parseEnvelope(encrypted);
+  for(const field of ['title','username','password','url','notes','category'])assert(!encrypted.includes(record[field]));
+  assert.equal(envelope.salt,salt);
+  assert.deepEqual((await openVault(encrypted,password)).items,[record]);
+  const altered={...envelope,salt:newSalt()};
+  await assert.rejects(openVault(JSON.stringify(altered),password));
+});

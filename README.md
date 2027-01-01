@@ -4,7 +4,7 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.4.2). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.4.3 source; 0.4.2 published until verification). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Downloads — v0.4.2
 
@@ -28,7 +28,7 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Create and unlock a private vault using a master passphrase.
 - Create, edit, categorize and delete login records and private notes. Instant multiword site/domain/account/category search, encrypted favorites and recently accessed sorting, duplicate-entry warnings and local weak/reused-password counts.
 - Cryptographic password generator and explicit clipboard copy. Desktop and Android attempt to clear unchanged copied text after 30 seconds; Android marks clips sensitive. Browser clipboard controls and OS history remain outside the app’s control.
-- Manual lock, configurable 1/2/5/10-minute inactivity lock (two-minute default), lock on backgrounding, and desktop OS lock/suspend.
+- Manual lock, configurable 1/2/5/10-minute inactivity lock (two-minute default), lock when leaving the app, and OS lock/suspend. In 0.4.3 source, app-owned file dialogs do not prematurely lock or extend the inactivity deadline.
 - AES-256-GCM encrypted records and metadata; scrypt derives a non-extractable key using 64 MiB memory (N=65536, r=8, p=2) and a unique random salt. Legacy PBKDF2 vaults upgrade after master-passphrase authentication.
 - Portable authenticated encrypted `.passsphere` backup files.
 - Desktop opt-in automatic versioned backups to a chosen folder (including a locally synced Google Drive folder).

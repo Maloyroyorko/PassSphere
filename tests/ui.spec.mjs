@@ -191,3 +191,24 @@ test('cancel staged restore clears passphrases and preserves current vault',asyn
   await expect(page.locator('#gateTitle')).toHaveText('Unlock your vault');
   expect(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'))).toBe(original);
 });
+
+
+test('native picker preserves unlock below two minutes and never extends inactivity',async({page})=>{
+  await page.clock.install();
+  await page.addInitScript(()=>{
+    window.PassSphereDesktop={backupStatus:async()=>false,writeBackup:async()=> 'disabled',exportBackup:()=>new Promise(resolve=>{window.finishPicker=resolve;})};
+  });
+  await page.goto(base);
+  await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#backupBtn').click();
+  await page.clock.fastForward(110000);
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.evaluate(()=>window.finishPicker('saved'));
+  await page.clock.fastForward(11000);
+  await expect(page.locator('#status')).toHaveText('Locked');
+  await page.locator('#master').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.evaluate(()=>window.dispatchEvent(new Event('passsphere-lock')));
+  await expect(page.locator('#status')).toHaveText('Locked');
+});

@@ -25,6 +25,9 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.*;
@@ -49,6 +52,17 @@ public final class MainActivity extends Activity {
     private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs","/assets/search.mjs","/assets/cloud.mjs","/assets/storage.mjs","/assets/vendor/scrypt.js","/assets/vendor/hmac.js","/assets/vendor/sha2.js","/assets/vendor/utils.js","/assets/vendor/_md.js","/assets/vendor/_u64.js"));
     private WebView web;
     private boolean importPending;
+    private int pickerRequest;
+    private boolean screenReceiverRegistered;
+    private void signalLock(){if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('passsphere-lock'))",null);}
+    private final BroadcastReceiver screenLock=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction()))signalLock();}
+    };
+    private void openPicker(Intent intent,int request){
+        if(pickerRequest!=0)throw new IllegalStateException("Picker already active");
+        pickerRequest=request;
+        try{startActivityForResult(intent,request);}catch(RuntimeException e){pickerRequest=0;throw e;}
+    }
     private final AtomicReference<String> importResult=new AtomicReference<>();
     private byte[] clipboardDigest;
     private int clipboardGeneration;
@@ -221,6 +235,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        IntentFilter screenFilter=new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(screenLock,screenFilter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screenLock,screenFilter);
+        screenReceiverRegistered=true;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         web=new WebView(this); setContentView(web);
         web.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -286,7 +304,7 @@ public final class MainActivity extends Activity {
                 if(importPending)return;
                 importPending=true;importResult.set(null);
                 Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                try{startActivityForResult(i,IMPORT);}catch(Exception e){importPending=false;toast("Backup provider unavailable");}
+                try{openPicker(i,IMPORT);}catch(Exception e){importPending=false;toast("Backup provider unavailable");}
             });
         }
         @JavascriptInterface public String takeImportResult(){return importResult.getAndSet(null);}
@@ -300,12 +318,13 @@ public final class MainActivity extends Activity {
                 if(pendingExport!=null)return;
                 pendingExport=clean;
                 Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"PassSphere.passsphere");
-                try{startActivityForResult(i,EXPORT);}catch(Exception e){pendingExport=null;toast("Backup provider unavailable");}
+                try{openPicker(i,EXPORT);}catch(Exception e){pendingExport=null;toast("Backup provider unavailable");}
             });
         }
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==pickerRequest)pickerRequest=0;
         if(request==DRIVE_AUTH){
             String id=driveConnectId;
             if(id!=null){
@@ -366,6 +385,7 @@ public final class MainActivity extends Activity {
         }catch(Exception ignored){}
     }
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
-    @Override protected void onPause(){if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('passsphere-lock'))",null);super.onPause();}
-    @Override protected void onDestroy(){driveToken=null;driveConnection=null;driveGeneration++;driveResults.clear();if(bioCancel!=null)bioCancel.cancel();pendingExport=null;importResult.set(null);clearCopied();bioGeneration++;if(web!=null){web.removeJavascriptInterface("PassSphereAndroid");web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onPause(){if(pickerRequest==0)signalLock();super.onPause();}
+    @Override protected void onResume(){super.onResume();if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('passsphere-resume'))",null);}
+    @Override protected void onDestroy(){if(screenReceiverRegistered){unregisterReceiver(screenLock);screenReceiverRegistered=false;}driveToken=null;driveConnection=null;driveGeneration++;driveResults.clear();if(bioCancel!=null)bioCancel.cancel();pendingExport=null;importResult.set(null);clearCopied();bioGeneration++;if(web!=null){web.removeJavascriptInterface("PassSphereAndroid");web.destroy();web=null;}super.onDestroy();}
 }

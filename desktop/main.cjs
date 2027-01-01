@@ -6,6 +6,18 @@ const {randomUUID,createHash}=require('node:crypto');
 app.enableSandbox();
 let win, backupFolder=null, driveBusy=false,driveToken=null,driveConnection=null,driveFileIds=new Set(),driveGeneration=0;
 const drive=require('./drive.cjs');
+let dialogDepth=0,dialogGraceUntil=0;
+function signalLock(){if(win&&!win.isDestroyed())win.webContents.executeJavaScript("window.dispatchEvent(new Event('passsphere-lock'))").catch(()=>{});}
+async function nativeDialog(operation){
+  dialogDepth++;
+  try{return await operation();}
+  finally{
+    dialogDepth--;dialogGraceUntil=Date.now()+350;
+    // Allow the system dialog to return focus before checking a genuine departure.
+    setTimeout(()=>{if(!dialogDepth&&win&&!win.isDestroyed()&&!win.isFocused())signalLock();},350).unref();
+  }
+}
+
 const settings=()=>path.join(app.getPath('userData'),'backup-folder.json');
 const vaultURL=pathToFileURL(path.join(__dirname,'../vault/index.html')).href;
 const trusted=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame&&e.senderFrame.url===vaultURL;
@@ -15,9 +27,23 @@ async function canonicalEnvelope(raw){
 async function registerBackup(){
   try{const config=JSON.parse(await fs.readFile(settings(),'utf8'));if(typeof config.folder==='string'&&path.isAbsolute(config.folder))backupFolder=config.folder;}catch{}
   ipcMain.handle('backup:status',e=>trusted(e)&&!!backupFolder);
+  ipcMain.handle('vault:confirm',async(e,message)=>{
+    if(!trusted(e)||typeof message!=='string'||message.length>600)return false;
+    const result=await nativeDialog(()=>dialog.showMessageBox(win,{type:'question',title:'PassSphere',message,buttons:['Cancel','Continue'],defaultId:0,cancelId:0}));
+    return result.response===1;
+  });
+  ipcMain.handle('backup:export',async(e,raw)=>{
+    if(!trusted(e))return 'failed';
+    const canonical=await canonicalEnvelope(raw);if(!canonical||!trusted(e))return 'failed';
+    try{
+      const result=await nativeDialog(()=>dialog.showSaveDialog(win,{title:'Save encrypted PassSphere backup',defaultPath:'PassSphere-'+new Date().toISOString().slice(0,10)+'.passsphere',filters:[{name:'Encrypted vault',extensions:['passsphere']}]}));
+      if(result.canceled||!result.filePath)return 'cancelled';
+      await fs.writeFile(result.filePath,canonical,{flag:'wx',mode:0o600});return 'saved';
+    }catch{return 'failed';}
+  });
   ipcMain.handle('backup:choose',async e=>{
     if(!trusted(e))return false;
-    const result=await dialog.showOpenDialog(win,{title:'Choose a Google Drive synced backup folder',properties:['openDirectory','createDirectory']});
+    const result=await nativeDialog(()=>dialog.showOpenDialog(win,{title:'Choose a Google Drive synced backup folder',properties:['openDirectory','createDirectory']}));
     if(result.canceled||!result.filePaths[0])return false;
     const folder=result.filePaths[0];
     await fs.writeFile(settings(),JSON.stringify({folder}),{mode:0o600});
@@ -52,9 +78,9 @@ async function registerBackup(){
     try{
       if(action==='connect'){
         if(driveToken)return {ok:true};
-        const agreed=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Continue'],defaultId:0,cancelId:0,title:'Google Drive backup',message:'Authorize PassSphere encrypted backups?',detail:'Select a Desktop OAuth client JSON. Only the narrow drive.file permission is requested; tokens are held in memory for this app session.'});
+        const agreed=await nativeDialog(()=>dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Continue'],defaultId:0,cancelId:0,title:'Google Drive backup',message:'Authorize PassSphere encrypted backups?',detail:'Select a Desktop OAuth client JSON. Only the narrow drive.file permission is requested; tokens are held in memory for this app session.'}));
         if(agreed.response!==1)return {ok:false,error:'Connection cancelled'};
-        const chosen=await dialog.showOpenDialog(win,{title:'Select Google Desktop OAuth client JSON',properties:['openFile'],filters:[{name:'OAuth client JSON',extensions:['json']}]});
+        const chosen=await nativeDialog(()=>dialog.showOpenDialog(win,{title:'Select Google Desktop OAuth client JSON',properties:['openFile'],filters:[{name:'OAuth client JSON',extensions:['json']}]}));
         if(chosen.canceled||!chosen.filePaths[0])return {ok:false,error:'Connection cancelled'};
         const file=await fs.open(chosen.filePaths[0],'r');let config;
         try{
@@ -105,19 +131,16 @@ app.whenReady().then(async()=>{
   ses.setPermissionRequestHandler((wc,permission,callback)=>callback(!!win&&wc===win.webContents&&wc.getURL()===vaultURL&&permission==='clipboard-sanitized-write'));
   ses.setPermissionCheckHandler((wc,permission)=>!!win&&wc===win.webContents&&wc.getURL()===vaultURL&&permission==='clipboard-sanitized-write');
   ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_details,callback)=>callback({cancel:true}));
-  ses.on('will-download',(_event,item)=>{
-    if(!item.getURL().startsWith('blob:file:')&&!item.getURL().startsWith('blob:null/')){item.cancel();return;}
-    item.setSaveDialogOptions({title:'Save encrypted PassSphere backup',defaultPath:item.getFilename(),filters:[{name:'Encrypted vault',extensions:['passsphere']}]});
-  });
+  ses.on('will-download',(_event,item)=>item.cancel());
   win=new BrowserWindow({width:1050,height:760,minWidth:360,minHeight:450,title:'PassSphere',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false,preload:path.join(__dirname,'preload.cjs')}});
   win.removeMenu();
   const wc=win.webContents;
   wc.setWindowOpenHandler(()=>({action:'deny'}));
   wc.on('will-navigate',e=>e.preventDefault());
   wc.on('will-attach-webview',e=>e.preventDefault());
-  const lock=()=>{if(win&&!win.isDestroyed())wc.executeJavaScript("window.dispatchEvent(new Event('passsphere-lock'))").catch(()=>{});};
-  powerMonitor.on('lock-screen',lock);powerMonitor.on('suspend',lock);
-  win.on('blur',lock);win.on('minimize',lock);
+  powerMonitor.on('lock-screen',signalLock);powerMonitor.on('suspend',signalLock);
+  win.on('blur',()=>{if(!dialogDepth&&Date.now()>=dialogGraceUntil)signalLock();});win.on('minimize',signalLock);
+  win.on('focus',()=>wc.executeJavaScript("window.dispatchEvent(new Event('passsphere-resume'))").catch(()=>{}));
   win.loadFile(path.join(__dirname,'../vault/index.html'));
   win.on('closed',()=>{win=null;});
 });

@@ -48,3 +48,9 @@ See [security/SAST-v0.4.1.md](security/SAST-v0.4.1.md) for the first-party sourc
 ## v0.4.2 follow-up
 
 See [the second security review](security/SAST-v0.4.2.md) and [owner validation](security/OWNER-VALIDATION.md). Browser writes use exclusive locks and compare-and-write; native Drive uploads are bound to a specific authorization. Physical device, real OAuth and independent assurance remain outstanding.
+
+## 0.4.3 lock policy
+
+Inactivity is measured from the last trusted interaction; opening an app-owned file picker does not reset or suspend the deadline. Desktop application focus loss outside app-owned dialogs, minimize, OS lock and suspend still lock. Android ordinary activity pause and screen-off lock; an app-owned document picker is the narrow exception, with the deadline checked on resume. Browser popup/background behavior is unchanged. Native picker interactions are not trusted vault activity; when the deadline passes, unlocking is required again.
+
+All vault record fields (including private notes containing source code) are encrypted and authenticated. The salt, nonce, format and KDF settings are public recovery metadata, not passwords or keys. The app source and executable code are not encrypted by the vault; external files are not automatically encrypted.

@@ -10,6 +10,16 @@ let session=null, stored=null, pending=null, epoch=0, busy=false, editing=null, 
 let favoritesOnly=false,idleMinutes=2,cloudAuto=false,cloudQueued=null,cloudRunning=false,cloudHistoryOpen=false,cloudConsent=0;
 try{const n=Number(localStorage.getItem('passsphere.idle'));if([1,2,5,10].includes(n))idleMinutes=n;}catch{}
 const idleMs=()=>idleMinutes*60000;
+let idleTimer;
+function checkIdle(){if(session&&Date.now()-last>=idleMs())lock('Vault locked after inactivity.');}
+function armIdle(){clearTimeout(idleTimer);if(session)idleTimer=setTimeout(checkIdle,Math.max(0,last+idleMs()-Date.now()));}
+function touchIdle(){if(session){last=Date.now();armIdle();}}
+async function confirmAction(message){
+  const ticket=epoch;
+  const accepted=window.PassSphereDesktop?.confirmAction?await window.PassSphereDesktop.confirmAction(message):window.confirm(message);
+  checkIdle();
+  return accepted&&ticket===epoch;
+}
 const notify=message=>{$('notice').textContent=message;};
 function read(){try{return localStorage.getItem(keyName);}catch{storageOk=false;return null;}}
 stored=read();
@@ -31,7 +41,7 @@ function clearForm(){
 }
 function pauseCloud(){cloudConsent++;cloudAuto=false;cloudQueued=null;$('cloudAuto').checked=false;$('cloudAuto').disabled=true;}
 function lock(message='Vault locked.'){
-  epoch++;session=null;pending=null;busy=false;bioRequest=null;pauseCloud();
+  clearTimeout(idleTimer);epoch++;session=null;pending=null;busy=false;bioRequest=null;pauseCloud();
   $('master').value='';$('confirm').value='';$('currentMaster').value='';$('masterStrength').textContent='';$('search').value='';$('importFile').value='';
   clearForm();clearRotate();clearBio();clearPanels();hideCloudHistory();favoritesOnly=false;$('favoriteBtn').setAttribute('aria-pressed','false');$('favoriteBtn').classList.remove('selected');$('categoryFilter').replaceChildren(new Option('All categories',''));$('sortFilter').value='alpha';$('matches').textContent='0 entries';$('health').textContent='';$('entries').replaceChildren();$('count').textContent='0';gate();notify(message);
 }
@@ -51,11 +61,11 @@ $('autoBackupBtn').onclick=async()=>{
   if(!session||!window.PassSphereDesktop||busy)return;
   try{
     if(await window.PassSphereDesktop.backupStatus()){
-      if(confirm('Disable automatic encrypted backups? Existing backup files will stay in the folder.'))await window.PassSphereDesktop.disableBackup();
+      if(await confirmAction('Disable automatic encrypted backups? Existing backup files will stay in the folder.'))await window.PassSphereDesktop.disableBackup();
     }else{
       const raw=stored;
-      if(confirm('Save versioned encrypted snapshots to a folder you select after every vault save? Choose your Google Drive synced folder if available.')){
-        if(await window.PassSphereDesktop.chooseBackupFolder())await automaticBackup(raw);
+      if(await confirmAction('Save versioned encrypted snapshots to a folder you select after every vault save? Choose your Google Drive synced folder if available.')){
+        const ticket=epoch;if(await window.PassSphereDesktop.chooseBackupFolder()&&session&&ticket===epoch)await automaticBackup(raw);
       }
     }
     await refreshBackup();
@@ -65,7 +75,7 @@ function clearPanels(){$('settingsPanel').hidden=true;$('cloudPanel').hidden=tru
 function hideCloudHistory(){cloudHistoryOpen=false;$('cloudHistory').hidden=true;$('cloudList').replaceChildren();}
 function refreshIdle(){$('idleSelect').value=String(idleMinutes);$('lockLabel').textContent='Auto-lock after '+idleMinutes+' minute'+(idleMinutes===1?'':'s');}
 $('settingsBtn').onclick=()=>{if(session&&!busy){clearForm();clearRotate();clearBio();clearPanels();refreshIdle();$('settingsPanel').hidden=false;}};
-$('closeSettings').onclick=clearPanels;$('idleSelect').onchange=()=>{const n=Number($('idleSelect').value);if(!session||![1,2,5,10].includes(n))return;idleMinutes=n;last=Date.now();try{localStorage.setItem('passsphere.idle',String(n));}catch{}refreshIdle();};
+$('closeSettings').onclick=clearPanels;$('idleSelect').onchange=()=>{const n=Number($('idleSelect').value);if(!session||![1,2,5,10].includes(n))return;idleMinutes=n;touchIdle();try{localStorage.setItem('passsphere.idle',String(n));}catch{}refreshIdle();};
 async function refreshCloud(){
   if(!cloudAvailable())return;
   const ticket=epoch, consent=cloudConsent;
@@ -129,7 +139,7 @@ $('cloudAuto').onchange=()=>{
   if(cloudAuto&&stored)void queueCloud(stored);else cloudQueued=null;
 };
 $('cloudDisconnect').onclick=async()=>{
-  if(!session||!confirm('Disconnect Google Drive? Existing encrypted snapshots will remain.'))return;
+  if(!session||!await confirmAction('Disconnect Google Drive? Existing encrypted snapshots will remain.'))return;
   pauseCloud();
   const r=await cloudRequest('disconnect');notify(r.ok?'Google Drive disconnected.':r.error||'Disconnected locally; revoke account access in Google settings if needed.');await refreshCloud();
 };
@@ -243,7 +253,7 @@ $('rotateForm').onsubmit=async e=>{
   finally{if(ticket===epoch)busy=false;}
 };
 function showVault(){
-  $('gate').hidden=true;$('workspace').hidden=false;$('status').textContent='Unlocked';last=Date.now();refreshIdle();render();refreshBackup();refreshBio();
+  $('gate').hidden=true;$('workspace').hidden=false;$('status').textContent='Unlocked';touchIdle();refreshIdle();render();refreshBackup();refreshBio();
 }
 async function write(raw,expected,ticket){
   if(!storageOk)throw Error('Storage unavailable');
@@ -265,7 +275,7 @@ $('unlockForm').addEventListener('submit',async e=>{
       if(candidate&&original){await openVault(original,currentPassword);if(ticket!==epoch||document.hidden||read()!==original)return;}
       result=await openVault(candidate||original,password);
       if(ticket!==epoch||document.hidden||read()!==original)return;
-      if(candidate&&original&&!window.confirm('Replace the local vault with this verified backup? Export the current encrypted vault first if needed.')){pending=null;notify('Restore cancelled.');return;}
+      if(candidate&&original&&!await confirmAction('Replace the local vault with this verified backup? Export the current encrypted vault first if needed.')){pending=null;notify('Restore cancelled.');return;}
       if(candidate||result.version!==CURRENT_VERSION){
         let raw=candidate;
         if(result.version!==CURRENT_VERSION){
@@ -335,7 +345,7 @@ async function fill(id){
   if(!session||busy)return;
   const item=session.items.find(i=>i.id===id);
   if(!item||!safeOrigin(item.url)||!item.password)return;
-  if(!confirm('Fill this entry only on the exact HTTPS origin '+safeOrigin(item.url)+'? The site can access values you fill.'))return;
+  if(!await confirmAction('Fill this entry only on the exact HTTPS origin '+safeOrigin(item.url)+'? The site can access values you fill.'))return;
   if(!session)return;
   try{
     const ticket=epoch;const result=await fillActive(item,()=>!!session&&epoch===ticket);
@@ -373,12 +383,12 @@ $('entryForm').onsubmit=async e=>{
   for(const f of fields)item[f]=$(f).value;
   if(!item.title.trim()){notify('Enter a title.');return;}
   const site=(i)=>safeOrigin(i.url)||i.title.trim().toLocaleLowerCase();
-  if(item.username&&session.items.some(i=>i.id!==editing&&site(i)===site(item)&&i.username.trim().toLocaleLowerCase()===item.username.trim().toLocaleLowerCase())&&!confirm('An entry with this website and username already exists. Save another entry?'))return;
+  if(item.username&&session.items.some(i=>i.id!==editing&&site(i)===site(item)&&i.username.trim().toLocaleLowerCase()===item.username.trim().toLocaleLowerCase())&&!await confirmAction('An entry with this website and username already exists. Save another entry?'))return;
   const next=editing?session.items.map(i=>i.id===editing?item:i):[...session.items,item];
   if(await save(next))clearForm();
 };
 async function remove(id){
-  if(!session||busy||!window.confirm('Delete this entry?'))return;
+  if(!session||busy||!await confirmAction('Delete this entry?'))return;
   if(await save(session.items.filter(i=>i.id!==id)))clearForm();
 }
 $('addBtn').onclick=()=>edit();$('closeEditor').onclick=clearForm;
@@ -389,9 +399,14 @@ $('master').oninput=()=>{$('masterStrength').textContent=stored||pending?'':stre
 $('password').oninput=()=>{$('entryStrength').textContent=strength($('password').value);};
 $('generate').onclick=()=>{if(session){$('password').value=generate();$('entryStrength').textContent=strength($('password').value);}};
 $('reveal').onclick=()=>{if(session){const p=$('password');p.type=p.type==='password'?'text':'password';$('reveal').textContent=p.type==='password'?'Show':'Hide';}};
-function exportBackup(){
+async function exportBackup(){
   if(busy||!stored)return;
   let raw;try{raw=JSON.stringify(parseEnvelope(stored));}catch{notify('Invalid encrypted vault; export blocked.');return;}
+  if(window.PassSphereDesktop?.exportBackup){
+    const ticket=epoch;
+    try{const result=await window.PassSphereDesktop.exportBackup(raw);checkIdle();if(ticket===epoch)notify(result==='saved'?'Encrypted backup saved.':result==='cancelled'?'Backup cancelled.':'Backup failed; choose a new file name.');}catch{if(ticket===epoch)notify('Encrypted backup failed.');}
+    return;
+  }
   if(window.PassSphereAndroid?.exportEncrypted){window.PassSphereAndroid.exportEncrypted(raw);}
   else{
     const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})), a=document.createElement('a');
@@ -401,10 +416,11 @@ function exportBackup(){
 }
 $('backupBtn').onclick=()=>{if(session)exportBackup();};
 $('lockedBackupBtn').onclick=()=>{if(!session)exportBackup();};
-for(const type of ['pointerdown','keydown','touchstart'])document.addEventListener(type,e=>{if(e.isTrusted&&session){if(Date.now()-last>=idleMs())lock();else last=Date.now();}},{capture:true,passive:true});
-setInterval(()=>{if(session&&Date.now()-last>=idleMs())lock('Vault locked after inactivity.');},1000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&(session||busy))lock();});
+for(const type of ['pointerdown','keydown','touchstart'])document.addEventListener(type,e=>{if(e.isTrusted&&session){if(Date.now()-last>=idleMs())lock();else touchIdle();}},{capture:true,passive:true});
+setInterval(checkIdle,1000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&(session||busy)&&!window.PassSphereDesktop&&!window.PassSphereAndroid)lock();else checkIdle();});
 window.addEventListener('pagehide',()=>lock());
 window.addEventListener('storage',e=>{if(e.key===keyName||e.key===null){stored=read();lock('Vault changed in another window.');}});
+window.addEventListener('passsphere-resume',checkIdle);
 window.addEventListener('passsphere-lock',()=>{if(session||busy)lock();});
 gate();if(!storageOk)notify('Local secure storage is unavailable. Vault disabled.');
