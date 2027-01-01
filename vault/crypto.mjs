@@ -5,6 +5,7 @@ export const MAX_FILE = 2_000_000;
 export const ITERATIONS = 600_000;
 export const CURRENT_VERSION = 2;
 const SCRYPT = {N:65536,r:8,p:2};
+let deriving=false;
 const random = n => crypto.getRandomValues(new Uint8Array(n));
 const b64 = bytes => Array.from({length:Math.ceil(bytes.length/8192)},(_,i)=>String.fromCharCode(...bytes.subarray(i*8192,(i+1)*8192))).join('');
 const encode = bytes => btoa(b64(bytes));
@@ -38,13 +39,15 @@ export async function derive(password,salt,version=1){
 }
 export async function deriveRawForDevice(password,salt,version=1){
   if(typeof password!=='string'||password.length<1||password.length>1024)throw Error('Invalid password length');
-  const bytes=enc.encode(password), saltBytes=decode(salt,16);
+  const saltBytes=decode(salt,16);
+  if(deriving)throw Error('Key derivation already running');
+  const bytes=enc.encode(password);deriving=true;
   try{
     if(version===2)return await scryptAsync(bytes,saltBytes,{...SCRYPT,dkLen:32,maxmem:80*1024*1024,asyncTick:10});
     if(version!==1)throw Error('Unsupported vault version');
     const base=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveBits']);
     return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:saltBytes,iterations:ITERATIONS,hash:'SHA-256'},base,256));
-  }finally{bytes.fill(0);}
+  }finally{bytes.fill(0);deriving=false;}
 }
 export function encodeDeviceKey(bytes){if(bytes.length!==32)throw Error('Invalid key');return encode(bytes);}
 export async function importDeviceKey(encoded){

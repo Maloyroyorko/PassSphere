@@ -16,6 +16,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm audit --audit-level=moderate
       - run: node scripts/check-vendor.mjs
+      - run: node scripts/sast.mjs
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test tests/ui.spec.mjs --browser=chromium

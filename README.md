@@ -4,13 +4,13 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.4.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.4.1). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Features
 
 - Create and unlock a private vault using a master passphrase.
 - Create, edit, categorize and delete login records and private notes. Instant multiword site/domain/account/category search, encrypted favorites and recently accessed sorting, duplicate-entry warnings and local weak/reused-password counts.
-- Cryptographic password generator and explicit clipboard copy. Desktop attempts to clear unchanged copied text after 30 seconds; other platforms rely on their clipboard controls.
+- Cryptographic password generator and explicit clipboard copy. Desktop and Android attempt to clear unchanged copied text after 30 seconds; Android marks clips sensitive. Browser clipboard controls and OS history remain outside the app’s control.
 - Manual lock, configurable 1/2/5/10-minute inactivity lock (two-minute default), lock on backgrounding, and desktop OS lock/suspend.
 - AES-256-GCM encrypted records and metadata; scrypt derives a non-extractable key using 64 MiB memory (N=65536, r=8, p=2) and a unique random salt. Legacy PBKDF2 vaults upgrade after master-passphrase authentication.
 - Portable authenticated encrypted `.passsphere` backup files.
@@ -21,7 +21,9 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Change the master passphrase with fresh salt and key; old backups retain their former passphrase.
 - Optional Android strong-biometric unlock on API 30+ using a local authentication-bound Keystore key.
 
-## Downloads — v0.4.0
+## Downloads — v0.4.0 published release
+
+The v0.4.1 hardened source is under verification. See [SAST and remediation report](security/SAST-v0.4.1.md).
 
 | Platform | Download |
 |---|---|
@@ -89,15 +91,15 @@ The debug APK is produced under `android/app/build/outputs/apk/debug/`. Keep And
 2. On desktop, choose **Encrypted backup** to save a snapshot, or select **Auto backup: off** and choose a folder that Google Drive for desktop actually syncs. Automatic mode writes distinct encrypted snapshots after saved changes and never overwrites previous backups. Confirm that the Drive client syncs the files; periodically remove old versions yourself.
 3. On Android, choose **Encrypted backup** and select Google Drive if the installed document provider offers it. Otherwise save locally and upload the encrypted file using Drive.
 4. In a browser, export the encrypted snapshot, then upload it with Google Drive. Use a browser download setting that asks where to save if you want to choose a synced folder.
-5. To restore, lock the vault, select **Restore encrypted backup**, choose the file, and enter that backup's master passphrase. If a local vault exists, replacement requires explicit confirmation after successful decryption.
+5. To restore, lock the vault, select **Restore encrypted backup**, choose the file, and enter that backup's master passphrase. If a local vault exists, replacement requires the current local master passphrase, the backup master passphrase, and explicit confirmation.
 
-Desktop and Android support **Google Drive backups** for user-authorized encrypted snapshots through Google OAuth. Connect, back up now, enable automatic backup after saved changes, or disconnect. The locked screen provides Restore from Google Drive with the 100 newest accessible matching snapshots. Restoration always requires the original master passphrase and confirmation before replacing a local vault. The app never sends the passphrase or decrypted entries to Drive.
+Desktop and Android support **Google Drive backups** for user-authorized encrypted snapshots through Google OAuth. Connect, back up now, enable automatic backup after saved changes, or disconnect. The locked screen provides Restore from Google Drive with the 100 newest accessible matching snapshots. Restoration always requires the original backup master passphrase, and replacing an existing vault additionally requires its current master passphrase and confirmation. The app never sends the passphrase or decrypted entries to Drive.
 
 Desktop setup: Setup: enable Drive API in your own Google Cloud project, configure the consent screen and test users, create a **Desktop app** OAuth client, download its client JSON, and select that file when prompted. Authentication uses the external browser, a loopback callback with state and PKCE, and the narrow `drive.file` scope. Access tokens are held only in memory for the current upload; no refresh token is persisted. Actual Google authorization requires your own configured client and account.
 
-Android setup: in the same Google Cloud project, enable Drive API, configure your consent screen and test users, create an Android OAuth client for package `com.passsphere.app` and register the SHA-1 of the signing certificate used by the APK. Install on a Google Play Services compatible device. Open the vault, choose Google Drive backups, connect and grant the narrow file scope. The app holds the access token only in memory while running. Reconnect after expiration or restart; opt-in automatic snapshots run after saved changes while authorized; re-enable automatic upload for each new connection. Manual encrypted file export remains available. A debug APK uses a build-specific signing key; register a stable production signing identity for distribution. OAuth clients in the same Cloud project must be tested for cross-device file visibility.
+Android setup: in the same Google Cloud project, enable Drive API, configure your consent screen and test users, create an Android OAuth client for package `com.passsphere.app` and register the SHA-1 of the signing certificate used by the APK. Install on a Google Play Services compatible device. Open the vault, choose Google Drive backups, connect and grant the narrow file scope. The app holds the access token only in memory while running. Reconnect after expiration or restart; opt-in automatic snapshots run after saved changes while authorized; automatic upload is disabled when the vault locks; re-enable after unlocking and connecting. Manual encrypted file export remains available. A debug APK uses a build-specific signing key; register a stable production signing identity for distribution. OAuth clients in the same Cloud project must be tested for cross-device file visibility.
 
-Browser extensions retain encrypted file export/import rather than direct OAuth; upload snapshots manually through [Google Drive](https://drive.google.com/). To restore, download the .passsphere file, open any PassSphere v0.4.0 client, choose Restore encrypted backup from the locked screen, and enter the original master passphrase. Export the existing encrypted vault first if you want to preserve it. A verified legacy backup is upgraded to the current format; older clients cannot read v2. They never request broad Drive access.
+Browser extensions retain encrypted file export/import rather than direct OAuth; upload snapshots manually through [Google Drive](https://drive.google.com/). To restore, download the .passsphere file, open any PassSphere v0.4.1 client, choose Restore encrypted backup from the locked screen, and enter the original master passphrase. Export the existing encrypted vault first if you want to preserve it. A verified legacy backup is upgraded to the current format; older clients cannot read v2. They never request broad Drive access.
 
 There is no live cross-device sync, unattended background upload after app exit, browser OAuth upload, merge, or cryptographic rollback protection in this candidate. Old snapshots remain independently restorable with their original passphrase. Backups are snapshots. Every device retains its own vault; transfer explicitly. Old snapshots retain the old data and may be recoverable by anyone who has the corresponding passphrase. Losing the master passphrase means losing access to the backup. Optional Android biometric unlock is device-specific and cannot restore a backup.
 

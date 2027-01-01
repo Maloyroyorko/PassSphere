@@ -20,7 +20,7 @@ test('Drive multipart accepts only canonical encrypted snapshot and fixed endpoi
   const fake=async(url,options)=>{
     called++;assert.equal(new URL(url).origin,'https://www.googleapis.com');assert.equal(options.redirect,'error');
     assert(options.body.includes(raw));assert(!options.body.includes('synthetic-test-passphrase'));
-    assert.equal(options.headers.Authorization,'Bearer synthetic');return {ok:true,json:async()=>({id:'test'})};
+    assert.equal(options.headers.Authorization,'Bearer synthetic');return new Response(JSON.stringify({id:'test'}));
   };
   await assert.rejects(upload('{"password":"test"}','synthetic',fake));
   assert.equal(called,0);
@@ -44,4 +44,10 @@ test('Drive history, bounded encrypted download, and revocation use fixed endpoi
  await assert.rejects(download('synthetic','../wrong',async()=>{throw Error('Unexpected request');}));
  await assert.rejects(download('synthetic','safe-1',async()=>new Response('{"password":"plaintext"}')));
  assert(await revoke('synthetic',async(url)=>{assert.equal(new URL(url).origin,'https://oauth2.googleapis.com');return new Response('');}));
+});
+
+test('Drive upload rejects oversized and malformed acknowledgements',async()=>{
+ const salt=newSalt(),key=await derive('synthetic-test-passphrase',salt),raw=await seal([],key,salt);
+ await assert.rejects(upload(raw,'synthetic',async()=>new Response('x'.repeat(65537))));
+ await assert.rejects(upload(raw,'synthetic',async()=>new Response(JSON.stringify({id:'invalid/id'}))));
 });

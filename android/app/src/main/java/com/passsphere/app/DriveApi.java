@@ -1,6 +1,7 @@
 package com.passsphere.app;
 
 import android.net.Uri;
+import android.util.Base64;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
@@ -16,17 +17,31 @@ final class DriveApi {
     private static final String FILES="https://www.googleapis.com/drive/v3/files";
     private static final String UPLOAD="https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id";
     private static final int MAX=2000000;
-    static boolean encrypted(String raw){
-        if(raw==null||raw.length()>MAX)return false;
+    private static boolean exactInt(JSONObject o,String field,int value){
+        Object v=o.opt(field);return v instanceof Number&&Double.isFinite(((Number)v).doubleValue())&&((Number)v).doubleValue()==value;
+    }
+    private static boolean base64(JSONObject o,String field,int length,int min){
+        Object value=o.opt(field);if(!(value instanceof String))return false;
+        String text=(String)value;
+        if(text.length()>MAX||!text.matches("[A-Za-z0-9+/]*={0,2}"))return false;
+        byte[] bytes=Base64.decode(text,Base64.NO_WRAP);
+        return (length<0||bytes.length==length)&&bytes.length>=min&&text.equals(Base64.encodeToString(bytes,Base64.NO_WRAP));
+    }
+    static String canonical(String raw){
+        if(raw==null||raw.length()>MAX)return null;
         try{
             JSONObject o=new JSONObject(raw);
-            boolean legacy=o.length()==8&&o.getInt("version")==1&&"PBKDF2-SHA256".equals(o.getString("kdf"))&&o.getInt("iterations")==600000;
-            boolean current=o.length()==10&&o.getInt("version")==2&&"scrypt".equals(o.getString("kdf"))&&o.getInt("N")==65536&&o.getInt("r")==8&&o.getInt("p")==2;
-            return (legacy||current)&&"PassSphere".equals(o.getString("format"))&&"AES-256-GCM".equals(o.getString("cipher"))&&
-                o.getString("salt").matches("[A-Za-z0-9+/]{22}==")&&o.getString("iv").matches("[A-Za-z0-9+/]{16}")&&
-                o.getString("data").length()>=24&&o.getString("data").matches("[A-Za-z0-9+/]*={0,2}");
-        }catch(Exception e){return false;}
+            boolean legacy=o.length()==8&&exactInt(o,"version",1)&&"PBKDF2-SHA256".equals(o.opt("kdf"))&&exactInt(o,"iterations",600000);
+            boolean current=o.length()==10&&exactInt(o,"version",2)&&"scrypt".equals(o.opt("kdf"))&&exactInt(o,"N",65536)&&exactInt(o,"r",8)&&exactInt(o,"p",2);
+            if(!(legacy||current)||!"PassSphere".equals(o.opt("format"))||!"AES-256-GCM".equals(o.opt("cipher"))||
+                !base64(o,"salt",16,16)||!base64(o,"iv",12,12)||!base64(o,"data",-1,16))return null;
+            JSONObject clean=new JSONObject().put("format","PassSphere").put("version",legacy?1:2).put("kdf",legacy?"PBKDF2-SHA256":"scrypt");
+            if(legacy)clean.put("iterations",600000);else clean.put("N",65536).put("r",8).put("p",2);
+            for(String field:new String[]{"cipher","salt","iv","data"})clean.put(field,o.get(field));
+            return clean.toString();
+        }catch(Exception e){return null;}
     }
+    static boolean encrypted(String raw){return canonical(raw)!=null;}
     static boolean validId(String id){return id!=null&&id.matches("[A-Za-z0-9_-]{1,256}");}
     private static String request(String url,String token,String type,byte[] body,int limit)throws Exception{
         HttpsURLConnection conn=(HttpsURLConnection)new URL(url).openConnection();
@@ -46,13 +61,11 @@ final class DriveApi {
         }finally{conn.disconnect();}
     }
     static void upload(String token,String raw)throws Exception{
-        if(!encrypted(raw))throw new IllegalArgumentException("Invalid snapshot");
+        String canonical=canonical(raw);if(canonical==null)throw new IllegalArgumentException("Invalid snapshot");
         String boundary="passsphere_"+UUID.randomUUID().toString().replace("-","");
         String name="PassSphere-"+System.currentTimeMillis()+"-"+UUID.randomUUID()+".passsphere";
         JSONObject metadata=new JSONObject().put("name",name).put("mimeType","application/json").put("appProperties",new JSONObject().put("passsphere","vault-v1"));
-        JSONObject input=new JSONObject(raw);JSONObject canonical=new JSONObject();
-        for(String field:input.getInt("version")==1?new String[]{"format","version","kdf","iterations","cipher","salt","iv","data"}:new String[]{"format","version","kdf","N","r","p","cipher","salt","iv","data"})canonical.put(field,input.get(field));
-        String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+metadata+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+canonical.toString()+"\r\n--"+boundary+"--\r\n";
+        String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+metadata+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+canonical+"\r\n--"+boundary+"--\r\n";
         JSONObject result=new JSONObject(request(UPLOAD,token,"multipart/related; boundary="+boundary,body.getBytes(StandardCharsets.UTF_8),65536));
         if(!validId(result.optString("id")))throw new IllegalStateException("Upload unconfirmed");
     }
@@ -75,7 +88,7 @@ final class DriveApi {
     static String download(String token,String id)throws Exception{
         if(!validId(id))throw new IllegalArgumentException("Invalid file ID");
         String raw=request(FILES+"/"+id+"?alt=media",token,null,null,MAX);
-        if(!encrypted(raw))throw new IllegalArgumentException("Invalid backup");
-        return raw;
+        String clean=canonical(raw);if(clean==null)throw new IllegalArgumentException("Invalid backup");
+        return clean;
     }
 }

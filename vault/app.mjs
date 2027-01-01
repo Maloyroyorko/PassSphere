@@ -15,7 +15,8 @@ stored=read();
 function gate(){
   $('workspace').hidden=true;$('gate').hidden=false;$('status').textContent='Locked';
   $('gateTitle').textContent=pending?'Restore backup':stored?'Unlock your vault':'Create your vault';
-  $('gateText').textContent=pending?'Enter the backup’s master passphrase.':stored?'Your secrets stay encrypted on this device.':'Choose a unique master passphrase of at least 16 characters.';
+  $('gateText').textContent=pending?'Enter the backup’s master passphrase. Replacing a local vault also requires its current passphrase.':stored?'Your secrets stay encrypted on this device.':'Choose a unique master passphrase of at least 16 characters.';
+  $('currentWrap').hidden=!(stored&&pending);$('currentMaster').required=!!(stored&&pending);
   $('confirmWrap').hidden=!!(stored||pending);$('confirm').required=!(stored||pending);
   $('unlockBtn').textContent=pending?'Verify & restore':stored?'Unlock vault':'Create vault';
   $('unlockBtn').disabled=!storageOk||busy;
@@ -27,8 +28,8 @@ function clearForm(){
   $('entryForm').reset();$('entryStrength').textContent='';$('password').type='password';$('reveal').textContent='Show';$('editor').hidden=true;editing=null;
 }
 function lock(message='Vault locked.'){
-  epoch++;session=null;pending=null;busy=false;bioRequest=null;
-  $('master').value='';$('confirm').value='';$('masterStrength').textContent='';$('search').value='';$('importFile').value='';
+  epoch++;session=null;pending=null;busy=false;bioRequest=null;cloudAuto=false;cloudQueued=null;$('cloudAuto').checked=false;
+  $('master').value='';$('confirm').value='';$('currentMaster').value='';$('masterStrength').textContent='';$('search').value='';$('importFile').value='';
   clearForm();clearRotate();clearBio();clearPanels();hideCloudHistory();favoritesOnly=false;$('favoriteBtn').setAttribute('aria-pressed','false');$('favoriteBtn').classList.remove('selected');$('categoryFilter').replaceChildren(new Option('All categories',''));$('sortFilter').value='alpha';$('matches').textContent='0 entries';$('health').textContent='';$('entries').replaceChildren();$('count').textContent='0';gate();notify(message);
 }
 async function refreshBackup(){
@@ -80,6 +81,7 @@ async function queueCloud(raw){
       const snapshot=cloudQueued;cloudQueued=null;
       const status=await cloudRequest('status');
       if(!status.connected){cloudAuto=false;cloudQueued=null;$('cloudAuto').checked=false;$('cloudLast').textContent='Automatic backup paused — reconnect Google Drive.';break;}
+      if(!cloudAuto||!session)break;
       const result=await cloudRequest('upload',snapshot);
       $('cloudLast').textContent=result.ok?'Last encrypted backup: '+new Date().toLocaleString():'Backup failed; vault remains saved locally.';
       if(!result.ok){cloudAuto=false;cloudQueued=null;$('cloudAuto').checked=false;break;}
@@ -91,6 +93,7 @@ $('driveBtn').onclick=()=>{if(session&&!busy){clearForm();clearRotate();clearBio
 $('closeCloud').onclick=clearPanels;
 $('cloudConnect').onclick=async()=>{
   if(!session||busy)return;
+  cloudAuto=false;cloudQueued=null;
   const result=await cloudRequest('connect');
   notify(result.ok?'Google Drive connected. Unlock to manage backups.':result.error||'Connection failed.');
   await refreshCloud();
@@ -229,15 +232,16 @@ function write(raw,expected){
 $('unlockForm').addEventListener('submit',async e=>{
   e.preventDefault();if(busy||!storageOk)return;
   if(Date.now()<retryAfter){notify('Please wait before trying again.');return;}
-  const password=$('master').value, confirmation=$('confirm').value;
-  $('master').value='';$('confirm').value='';$('masterStrength').textContent='';
+  const password=$('master').value, confirmation=$('confirm').value,currentPassword=$('currentMaster').value;
+  $('master').value='';$('confirm').value='';$('currentMaster').value='';$('masterStrength').textContent='';
   const original=stored, candidate=pending, ticket=++epoch;
   busy=true;gate();notify('Checking vault…');
   try{
     let result;
     if(candidate||original){
+      if(candidate&&original){await openVault(original,currentPassword);if(ticket!==epoch||document.hidden||read()!==original)return;}
       result=await openVault(candidate||original,password);
-      if(ticket!==epoch||document.hidden)return;
+      if(ticket!==epoch||document.hidden||read()!==original)return;
       if(candidate&&original&&!window.confirm('Replace the local vault with this verified backup? Export the current encrypted vault first if needed.')){pending=null;notify('Restore cancelled.');return;}
       if(candidate||result.version!==CURRENT_VERSION){
         let raw=candidate;
@@ -263,7 +267,8 @@ $('unlockForm').addEventListener('submit',async e=>{
     else notify(err.message);
   }finally{if(ticket===epoch){busy=false;if(!session)gate();}}
 });
-$('restoreBtn').onclick=()=>{if(!busy)$('importFile').click();};
+$('restoreBtn').onclick=()=>{if(!busy){if(window.PassSphereAndroid?.importEncrypted){window.PassSphereAndroid.importEncrypted();}else $('importFile').click();}};
+window.addEventListener('passsphere-import',e=>{const raw=window.PassSphereAndroid?.takeImportResult?.();if(session||busy||typeof raw!=='string')return;try{pending=JSON.stringify(parseEnvelope(raw));notify('Backup selected. Enter its master passphrase.');gate();}catch{notify('Invalid or unsupported backup file.');}});
 $('importFile').onchange=async()=>{
   const file=$('importFile').files[0];$('importFile').value='';
   if(!file||busy||session)return;
@@ -318,7 +323,7 @@ async function fill(id){
 async function copy(id,field){
   const value=session?.items.find(i=>i.id===id)?.[field];
   if(value===undefined)return;
-  try{if(window.PassSphereDesktop?.copySecret){await window.PassSphereDesktop.copySecret(value);notify('Copied. PassSphere will attempt to clear unchanged clipboard text after 30 seconds.');}else{await navigator.clipboard.writeText(value);notify('Copied. Your system clipboard may retain this value.');}void markAccess(id);}
+  try{if(window.PassSphereDesktop?.copySecret){await window.PassSphereDesktop.copySecret(value);notify('Copied. PassSphere will attempt to clear unchanged clipboard text after 30 seconds.');}else if(window.PassSphereAndroid?.copySecret){window.PassSphereAndroid.copySecret(value);notify('Copied. Android will attempt to clear the clipboard after 30 seconds.');}else{await navigator.clipboard.writeText(value);notify('Copied. Your system clipboard may retain this value.');}void markAccess(id);}
   catch{notify('Clipboard unavailable. Open the entry to copy manually.');}
 }
 function edit(id=null){
@@ -362,7 +367,7 @@ $('generate').onclick=()=>{if(session){$('password').value=generate();$('entrySt
 $('reveal').onclick=()=>{if(session){const p=$('password');p.type=p.type==='password'?'text':'password';$('reveal').textContent=p.type==='password'?'Show':'Hide';}};
 function exportBackup(){
   if(busy||!stored)return;
-  const raw=stored;
+  let raw;try{raw=JSON.stringify(parseEnvelope(stored));}catch{notify('Invalid encrypted vault; export blocked.');return;}
   if(window.PassSphereAndroid?.exportEncrypted){window.PassSphereAndroid.exportEncrypted(raw);}
   else{
     const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})), a=document.createElement('a');

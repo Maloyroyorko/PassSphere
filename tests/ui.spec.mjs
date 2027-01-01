@@ -56,6 +56,7 @@ test('create, save, lock, reopen, rotate and restore encrypted backup',async({pa
   await page.locator('#importFile').setInputFiles({name:'synthetic.passsphere',mimeType:'application/json',buffer:Buffer.from(raw)});
   await expect(page.locator('#gateTitle')).toHaveText('Restore backup');
   await page.locator('#master').fill(old);
+  await page.locator('#currentMaster').fill(next);
   page.once('dialog',d=>d.accept());
   await page.locator('#unlockBtn').click();
   await expect(page.locator('#entries')).toContainText('Synthetic Login');
@@ -128,4 +129,19 @@ test('legacy backup upgrades with a fresh salt only after successful passphrase 
   expect(migrated.version).toBe(2);expect(migrated.salt).not.toBe(salt);
   await page.locator('#lockBtn').click();
   await expect(page.locator('#lockedBackupBtn')).toBeVisible();
+});
+
+test('existing vault replacement requires the current local passphrase',async({page})=>{
+  const {newSalt,derive,seal}=await import('../vault/crypto.mjs');
+  const salt=newSalt(),k=await derive(next,salt,1),backup=await seal([],k,salt,1);
+  await page.goto(base);await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  const original=await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'));
+  await page.locator('#lockBtn').click();
+  await page.locator('#importFile').setInputFiles({name:'candidate.passsphere',mimeType:'application/json',buffer:Buffer.from(backup)});
+  await expect(page.locator('#currentMaster')).toBeVisible();
+  await page.locator('#master').fill(next);await page.locator('#currentMaster').fill('incorrect-current');await page.locator('#unlockBtn').click();
+  await expect(page.locator('#notice')).toContainText('Unable to unlock',{timeout:15000});
+  expect(await page.evaluate(()=>localStorage.getItem('passsphere.v1.encrypted'))).toBe(original);
+  await expect(page.locator('#status')).toHaveText('Locked');
 });

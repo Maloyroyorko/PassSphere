@@ -64,3 +64,10 @@ test('v2 scrypt agrees with Node native scrypt, authenticates envelope and rejec
     await assert.rejects(openVault(JSON.stringify(o),password));
   }finally{bytes.fill(0);}
 });
+
+test('concurrent key derivation is rejected and guard releases after completion',async()=>{
+ const a=derive(password,newSalt(),2);
+ await assert.rejects(derive(password,newSalt(),2),/already running/);
+ await a;
+ const key=await derive(password,newSalt(),1);assert.equal(key.extractable,false);
+});

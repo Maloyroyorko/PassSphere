@@ -33,6 +33,13 @@ import android.widget.Toast;
 import androidx.webkit.WebViewAssetLoader;
 import org.json.JSONObject;
 import java.io.OutputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.concurrent.atomic.AtomicReference;
+import android.content.ClipboardManager;
+import android.content.ClipData;
+import android.os.PersistableBundle;
+import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
@@ -41,7 +48,10 @@ public final class MainActivity extends Activity {
     private static final int IMPORT=101, EXPORT=102, MAX=2000000;
     private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs","/assets/search.mjs","/assets/cloud.mjs","/assets/vendor/scrypt.js","/assets/vendor/hmac.js","/assets/vendor/sha2.js","/assets/vendor/utils.js","/assets/vendor/_md.js","/assets/vendor/_u64.js"));
     private WebView web;
-    private ValueCallback<Uri[]> fileCallback;
+    private boolean importPending;
+    private final AtomicReference<String> importResult=new AtomicReference<>();
+    private byte[] clipboardDigest;
+    private int clipboardGeneration;
     private String pendingExport;
     private static final int DRIVE_AUTH=103;
     private String driveToken,driveConnectId;
@@ -126,6 +136,7 @@ public final class MainActivity extends Activity {
     }
     private static final String BIO_ALIAS="PassSphere.biometric.v1";
     private boolean bioPending;
+    private int bioGeneration;
     private CancellationSignal bioCancel;
     private SharedPreferences bioPrefs(){return getSharedPreferences("passsphere.biometric",MODE_PRIVATE);}
     private boolean biometricsAvailable(){
@@ -153,7 +164,7 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT<30||!biometricsAvailable()||bioPending||!validBioId(id)||!validBioSalt(salt)){
             if(raw!=null)Arrays.fill(raw,(byte)0);bioResponse(id,false,null);return;
         }
-        bioPending=true;
+        bioPending=true;final int generation=++bioGeneration;
         try{
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
             if(enroll){
@@ -187,6 +198,7 @@ public final class MainActivity extends Activity {
                 @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){
                     byte[] plain=null;
                     try{
+                        if(generation!=bioGeneration)throw new IllegalStateException();
                         Cipher authenticated=result.getCryptoObject().getCipher();
                         if(enroll){
                             byte[] wrapped=authenticated.doFinal(raw);
@@ -211,10 +223,11 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         web=new WebView(this); setContentView(web);
+        web.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings s=web.getSettings();
-        s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(false);s.setAllowContentAccess(true);
+        s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setSaveFormData(false);
+        s.setAllowFileAccess(false);s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);
         CookieManager.getInstance().setAcceptCookie(false);
@@ -224,7 +237,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
                 Uri u=request.getUrl();
-                if("https".equals(u.getScheme())&&"appassets.androidplatform.net".equals(u.getHost())&&u.getPort()==-1&&ASSETS.contains(u.getPath())){
+                if("https".equals(u.getScheme())&&"appassets.androidplatform.net".equals(u.getHost())&&u.getPort()==-1&&ASSETS.contains(u.getPath())&&(!request.isForMainFrame()||"/assets/index.html".equals(u.getPath()))){
                     WebResourceResponse response=loader.shouldInterceptRequest(u);
                     if(response!=null){
                         if(u.getPath().endsWith(".mjs")||u.getPath().endsWith(".js"))response.setMimeType("text/javascript");
@@ -236,11 +249,7 @@ public final class MainActivity extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){
-                if(fileCallback!=null)fileCallback.onReceiveValue(null);
-                fileCallback=callback;
-                Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                try{startActivityForResult(i,IMPORT);}catch(Exception e){fileCallback.onReceiveValue(null);fileCallback=null;}
-                return true;
+                callback.onReceiveValue(null);return true;
             }
             @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
         });
@@ -260,7 +269,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean biometricEnabled(String salt){
             return validBioSalt(salt)&&biometricsAvailable()&&salt.equals(bioPrefs().getString("salt",""))&&bioPrefs().contains("wrapped");
         }
-        @JavascriptInterface public void disableBiometric(){runOnUiThread(()->{if(bioCancel!=null)bioCancel.cancel();clearBiometric();});}
+        @JavascriptInterface public void disableBiometric(){runOnUiThread(()->{bioGeneration++;if(bioCancel!=null)bioCancel.cancel();clearBiometric();});}
         @JavascriptInterface public void enrollBiometric(String id,String salt,String encoded){
             if(!validBioId(id)||!validBioSalt(salt)||encoded==null||!encoded.matches("[A-Za-z0-9+/]{43}="))return;
             byte[] raw;
@@ -272,11 +281,24 @@ public final class MainActivity extends Activity {
             if(!validBioId(id)||!validBioSalt(salt))return;
             runOnUiThread(()->authenticateBio(id,salt,null,false));
         }
+        @JavascriptInterface public void importEncrypted(){
+            runOnUiThread(()->{
+                if(importPending)return;
+                importPending=true;importResult.set(null);
+                Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try{startActivityForResult(i,IMPORT);}catch(Exception e){importPending=false;toast("Backup provider unavailable");}
+            });
+        }
+        @JavascriptInterface public String takeImportResult(){return importResult.getAndSet(null);}
+        @JavascriptInterface public void copySecret(String value){
+            if(value==null||value.length()>4096)return;
+            runOnUiThread(()->copySensitive(value));
+        }
         @JavascriptInterface public void exportEncrypted(String raw){
-            if(!DriveApi.encrypted(raw))return;
+            String clean=DriveApi.canonical(raw);if(clean==null)return;
             runOnUiThread(()->{
                 if(pendingExport!=null)return;
-                pendingExport=raw;
+                pendingExport=clean;
                 Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"PassSphere.passsphere");
                 try{startActivityForResult(i,EXPORT);}catch(Exception e){pendingExport=null;toast("Backup provider unavailable");}
             });
@@ -295,10 +317,23 @@ public final class MainActivity extends Activity {
             return;
         }
         Uri uri=result==RESULT_OK&&data!=null?data.getData():null;
-        if(request==IMPORT&&fileCallback!=null){fileCallback.onReceiveValue(uri==null?null:new Uri[]{uri});fileCallback=null;}
+        if(request==IMPORT&&importPending){
+            if(uri!=null&&"content".equals(uri.getScheme())){
+                new Thread(()->{
+                    try(InputStream in=getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                        if(in==null)throw new IllegalStateException();
+                        byte[] buf=new byte[8192];int n,total=0;
+                        while((n=in.read(buf))!=-1){total+=n;if(total>MAX)throw new IllegalStateException();out.write(buf,0,n);}
+                        String clean=DriveApi.canonical(new String(out.toByteArray(),StandardCharsets.UTF_8));
+                        if(clean==null)throw new IllegalStateException();
+                        runOnUiThread(()->{importPending=false;if(web!=null){importResult.set(clean);web.evaluateJavascript("window.dispatchEvent(new Event('passsphere-import'))",null);}});
+                    }catch(Exception e){runOnUiThread(()->{importPending=false;toast("Invalid encrypted backup");});}
+                },"passsphere-import").start();
+            }else importPending=false;
+        }
         if(request==EXPORT){
             String encrypted=pendingExport;pendingExport=null;
-            if(uri!=null&&encrypted!=null){
+            if(uri!=null&&"content".equals(uri.getScheme())&&encrypted!=null){
                 new Thread(()->{
                     try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
                         if(out==null)throw new IllegalStateException();
@@ -309,7 +344,28 @@ public final class MainActivity extends Activity {
             }
         }
     }
+    private static byte[] digest(String value)throws Exception{return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));}
+    private void clearCopied(){
+        try{
+            ClipboardManager manager=getSystemService(ClipboardManager.class);
+            if(clipboardDigest==null||manager==null||!manager.hasPrimaryClip())return;
+            ClipData clip=manager.getPrimaryClip();
+            if(clip!=null&&clip.getItemCount()==1&&clip.getItemAt(0).getText()!=null&&MessageDigest.isEqual(clipboardDigest,digest(clip.getItemAt(0).getText().toString()))){
+                if(Build.VERSION.SDK_INT>=28)manager.clearPrimaryClip();else manager.setPrimaryClip(ClipData.newPlainText("",""));
+            }
+        }catch(Exception ignored){}finally{if(clipboardDigest!=null)Arrays.fill(clipboardDigest,(byte)0);clipboardDigest=null;}
+    }
+    private void copySensitive(String value){
+        try{
+            ClipboardManager manager=getSystemService(ClipboardManager.class);if(manager==null)return;
+            ClipData clip=ClipData.newPlainText("PassSphere",value);
+            PersistableBundle flags=new PersistableBundle();flags.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(flags);
+            if(clipboardDigest!=null)Arrays.fill(clipboardDigest,(byte)0);
+            clipboardDigest=digest(value);manager.setPrimaryClip(clip);int generation=++clipboardGeneration;
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(generation==clipboardGeneration)clearCopied();},30000);
+        }catch(Exception ignored){}
+    }
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
     @Override protected void onPause(){if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('passsphere-lock'))",null);super.onPause();}
-    @Override protected void onDestroy(){driveToken=null;driveGeneration++;driveResults.clear();if(bioCancel!=null)bioCancel.cancel();pendingExport=null;if(fileCallback!=null)fileCallback.onReceiveValue(null);if(web!=null){web.removeJavascriptInterface("PassSphereAndroid");web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){driveToken=null;driveGeneration++;driveResults.clear();if(bioCancel!=null)bioCancel.cancel();pendingExport=null;importResult.set(null);clearCopied();bioGeneration++;if(web!=null){web.removeJavascriptInterface("PassSphereAndroid");web.destroy();web=null;}super.onDestroy();}
 }

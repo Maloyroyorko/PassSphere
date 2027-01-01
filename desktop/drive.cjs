@@ -44,8 +44,8 @@ async function authorize(c,openExternal){
   }finally{server.close();server.closeAllConnections();}
   const response=await fetch(TOKEN,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...c,code,code_verifier:verifier,redirect_uri:redirect,grant_type:'authorization_code'})});
   if(!response.ok)throw Error('OAuth exchange failed');
-  const result=await response.json();
-  if(typeof result.access_token!=='string'||result.access_token.length>8192||String(result.token_type).toLowerCase()!=='bearer'||(result.scope&&result.scope.trim()!==SCOPE))throw Error('Invalid OAuth response');
+  const result=JSON.parse(await bounded(response,65536));
+  if(typeof result.access_token!=='string'||!result.access_token.length||result.access_token.length>8192||String(result.token_type).toLowerCase()!=='bearer'||(result.scope&&result.scope.trim()!==SCOPE))throw Error('Invalid OAuth response');
   return result.access_token;
 }
 async function upload(raw,token,request=fetch){
@@ -57,8 +57,8 @@ async function upload(raw,token,request=fetch){
   const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+canonical+'\r\n--'+boundary+'--\r\n';
   const response=await request(UPLOAD,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});
   if(!response.ok)throw Error('Drive upload failed');
-  const result=await response.json();
-  if(typeof result.id!=='string'||!result.id)throw Error('Drive did not confirm the upload');
+  const result=JSON.parse(await bounded(response,65536));
+  if(typeof result.id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(result.id))throw Error('Drive did not confirm the upload');
   return true;
 }
 const FILES='https://www.googleapis.com/drive/v3/files';
@@ -75,7 +75,7 @@ async function list(token,request=fetch){
   u.search=new URLSearchParams({q:"trashed = false and name contains 'PassSphere-' and name contains '.passsphere'",fields:'files(id,name,modifiedTime,size),nextPageToken',pageSize:'100',orderBy:'modifiedTime desc'}).toString();
   const response=await request(u.href,{redirect:'error',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+token}});
   const data=JSON.parse(await bounded(response,250000));
-  return (data.files||[]).filter(f=>typeof f.id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(f.id)&&typeof f.name==='string'&&f.name.startsWith('PassSphere-')&&f.name.endsWith('.passsphere')&&Number(f.size)<=2000000).map(f=>({id:f.id,name:f.name.slice(0,180),modified:String(f.modifiedTime||'').slice(0,40)}));
+  return (data.files||[]).filter(f=>typeof f.id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(f.id)&&typeof f.name==='string'&&f.name.startsWith('PassSphere-')&&f.name.endsWith('.passsphere')&&Number.isSafeInteger(Number(f.size))&&Number(f.size)>0&&Number(f.size)<=2000000).map(f=>({id:f.id,name:f.name.slice(0,180),modified:String(f.modifiedTime||'').slice(0,40)}));
 }
 async function download(token,id,request=fetch){
   if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(id))throw Error('Invalid file ID');
