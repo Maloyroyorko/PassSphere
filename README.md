@@ -4,22 +4,22 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.4.3 source; 0.4.2 published until verification). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.4.3). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
-## Downloads — v0.4.2
+## Downloads — v0.4.3
 
 | Platform | Download |
 |---|---|
-| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-Setup-0.4.2.exe) |
-| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-Android.apk) |
-| Chrome, Edge, Brave, Opera, Vivaldi | [Chromium extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-chromium.zip) |
-| Firefox | [Firefox extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-firefox.zip) |
-| Safari | [Xcode project (ZIP; signing required)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-Safari-Xcode.zip) |
-| macOS | [DMG](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-macOS.dmg) |
-| Linux | [AppImage](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/PassSphere-0.4.2-Linux.AppImage) |
-| Integrity verification | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.2/SHA256SUMS.txt) |
+| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.3/PassSphere-Setup-0.4.3.exe) |
+| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.3/PassSphere-0.4.3-Android.apk) |
+| Chrome, Edge, Brave, Opera, Vivaldi | [Chromium extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.3/PassSphere-0.4.3-chromium.zip) |
+| Firefox | [Firefox extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.3/PassSphere-0.4.3-firefox.zip) |
+| Safari | [Xcode project (ZIP; signing required)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.3/PassSphere-0.4.3-Safari-Xcode.zip) |
+| macOS | [DMG](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.3/PassSphere-0.4.3-macOS.dmg) |
+| Linux | [AppImage](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.3/PassSphere-0.4.3-Linux.AppImage) |
+| Integrity verification | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.3/SHA256SUMS.txt) |
 
-[All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.2) · [Release notes](release-notes/v0.4.2.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53088312581) · [Security report](security/SAST-v0.4.2.md)
+[All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.3) · [Release notes](release-notes/v0.4.3.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53163605771) · [Prior SAST report](security/SAST-v0.4.2.md)
 
 **Development prerelease:** desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. Physical-device, live Google Drive, production signing and independent assessment are not yet verified. See [owner validation](security/OWNER-VALIDATION.md).
 
@@ -28,7 +28,7 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 - Create and unlock a private vault using a master passphrase.
 - Create, edit, categorize and delete login records and private notes. Instant multiword site/domain/account/category search, encrypted favorites and recently accessed sorting, duplicate-entry warnings and local weak/reused-password counts.
 - Cryptographic password generator and explicit clipboard copy. Desktop and Android attempt to clear unchanged copied text after 30 seconds; Android marks clips sensitive. Browser clipboard controls and OS history remain outside the app’s control.
-- Manual lock, configurable 1/2/5/10-minute inactivity lock (two-minute default), lock when leaving the app, and OS lock/suspend. In 0.4.3 source, app-owned file dialogs do not prematurely lock or extend the inactivity deadline.
+- Manual lock, configurable 1/2/5/10-minute inactivity lock (two-minute default), lock when leaving the app, and OS lock/suspend. In 0.4.3, app-owned file dialogs do not prematurely lock or extend the inactivity deadline.
 - AES-256-GCM encrypted records and metadata; scrypt derives a non-extractable key using 64 MiB memory (N=65536, r=8, p=2) and a unique random salt. Legacy PBKDF2 vaults upgrade after master-passphrase authentication.
 - Portable authenticated encrypted `.passsphere` backup files.
 - Desktop opt-in automatic versioned backups to a chosen folder (including a locally synced Google Drive folder).
