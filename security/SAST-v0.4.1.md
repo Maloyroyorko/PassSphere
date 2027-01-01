@@ -20,9 +20,11 @@ Risk ratings indicate implementation exposure, not CVSS claims or proven exploit
 ## Verification
 - First-party source inspection and targeted static security checks: `node scripts/sast.mjs` (44 checks passed locally; integrated into CI).
 - Unit regression tests: `npm test` (17 passed locally, including serialized key derivation and bounded upload acknowledgements).
-- Added browser regression covering replacement authorization; hosted execution is required.
+- Browser regression: six tests, including existing-vault replacement authorization; hosted vault job passed.
+- Semgrep OSS 1.190.0 with project-specific AST rules: 10 rules, 14 JS/Java files, 0 findings, no parser errors.
+- Semgrep community `p/security-audit`: 225 configured rules, 81 applicable rules run on 23 first-party files, approximately 100% parsed lines, 0 findings. Vendor, generated and dependency trees excluded; no source uploaded.
 - npm audit: zero known npm advisories reported locally at review time. Dependency audit is not SAST.
 - Android lint/build and desktop packaging are handled by the hosted workflow. No physical-device verification, independent penetration test, live OAuth validation or production signing performed.
 
 ## Residual risks
-A weak master passphrase remains susceptible to offline guessing. Unlocked secrets and clipboard values may be accessible to a compromised OS or malicious browser; memory erasure, backup freshness, OS clipboard history, and trusted-device state are not guaranteed. Cross-process storage modification, deletion or rollback by an administrator is outside the vault's confidentiality guarantee. Signed installers, independent cryptographic review, real-device lifecycle tests, and Google OAuth validation remain necessary. The custom source checks are targeted invariants, not a comprehensive commercial data-flow analysis.
+A weak master passphrase remains susceptible to offline guessing. Unlocked secrets and clipboard values may be accessible to a compromised OS or malicious browser; memory erasure, backup freshness, OS clipboard history, and trusted-device state are not guaranteed. Cross-process storage modification, deletion or rollback by an administrator is outside the vault's confidentiality guarantee. Signed installers, independent cryptographic review, real-device lifecycle tests, and Google OAuth validation remain necessary. Custom invariants and Semgrep OSS provide targeted static analysis, not proof of absence of vulnerabilities. Re-run with `semgrep scan --config security/semgrep.yml --config p/security-audit --metrics=off --exclude vendor --exclude node_modules --exclude dist --exclude build vault desktop android scripts`.

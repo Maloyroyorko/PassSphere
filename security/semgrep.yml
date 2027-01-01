@@ -1,0 +1,85 @@
+rules:
+  - id: passsphere-js-dynamic-code
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Dynamic code execution is prohibited in the vault.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: setTimeout("...", ...)
+      - pattern: setInterval("...", ...)
+  - id: passsphere-js-html-sink
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Use safe text nodes rather than interpreting data as markup.
+    pattern-either:
+      - pattern: $X.innerHTML = $VALUE
+      - pattern: $X.outerHTML = $VALUE
+      - pattern: $X.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+  - id: passsphere-js-weak-random
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Vault randomness must come from a CSPRNG.
+    pattern: Math.random()
+  - id: passsphere-js-insecure-electron
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Electron renderer security flag is unsafe.
+    pattern-either:
+      - pattern: '{..., nodeIntegration: true, ...}'
+      - pattern: '{..., contextIsolation: false, ...}'
+      - pattern: '{..., sandbox: false, ...}'
+      - pattern: '{..., webSecurity: false, ...}'
+  - id: passsphere-js-unrestricted-external
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Native external URL opening requires fixed allowlisted HTTPS destination.
+    patterns:
+      - pattern: shell.openExternal($URL)
+      - pattern-not-inside: |
+          $DRIVE.authorize(..., $URL => shell.openExternal($URL))
+  - id: passsphere-js-unbounded-json-response
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A native network response must be bounded before JSON parsing.
+    pattern: await $RESPONSE.json()
+  - id: passsphere-java-insecure-webview
+    languages: [java]
+    severity: ERROR
+    message: WebView local content and insecure mixed-content access must stay disabled.
+    pattern-either:
+      - pattern: $S.setAllowFileAccess(true)
+      - pattern: $S.setAllowContentAccess(true)
+      - pattern: $S.setAllowUniversalAccessFromFileURLs(true)
+      - pattern: $S.setAllowFileAccessFromFileURLs(true)
+      - pattern: WebView.setWebContentsDebuggingEnabled(true)
+      - pattern: $S.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW)
+  - id: passsphere-java-weak-cipher
+    languages: [java]
+    severity: ERROR
+    message: Only authenticated encryption is permitted for device key wrapping.
+    patterns:
+      - pattern: Cipher.getInstance($MODE)
+      - metavariable-regex:
+          metavariable: $MODE
+          regex: '"(?:AES/ECB.*|DES.*|RC4.*|AES/CBC.*)"'
+  - id: passsphere-java-tls-bypass
+    languages: [java]
+    severity: ERROR
+    message: Do not disable TLS certificate validation or allow invalid WebView certificates.
+    pattern-either:
+      - pattern: $HANDLER.proceed()
+      - pattern: $CONN.setHostnameVerifier(...)
+      - pattern: $CONN.setSSLSocketFactory(...)
+  - id: passsphere-java-secret-logging
+    languages: [java]
+    severity: WARNING
+    message: Audit logging calls for sensitive data; the app should not log vault secrets.
+    pattern-either:
+      - pattern: Log.d(...)
+      - pattern: Log.v(...)
+      - pattern: Log.i(...)
+      - pattern: Log.e(...)
+      - pattern: System.out.println(...)
+      - pattern: $E.printStackTrace(...)
