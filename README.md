@@ -4,24 +4,26 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.5.0 source; 0.4.4 published downloads below until the new CI-verified release is available). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development prerelease (0.5.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
-## Downloads — v0.4.4
+## Downloads — v0.5.0
+
+**Public OAuth registration is required before distributing a direct Google login build.** The current prerelease includes the integration code, but desktop downloads retain developer JSON configuration; Android requires the registered signing identity. Browser extensions still use encrypted manual transfer.
 
 | Platform | Download |
 |---|---|
-| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.4/PassSphere-Setup-0.4.4.exe) |
-| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.4/PassSphere-0.4.4-Android.apk) |
-| Chrome, Edge, Brave, Opera, Vivaldi | [Chromium extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.4/PassSphere-0.4.4-chromium.zip) |
-| Firefox | [Firefox extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.4/PassSphere-0.4.4-firefox.zip) |
-| Safari | [Xcode project (ZIP; signing required)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.4/PassSphere-0.4.4-Safari-Xcode.zip) |
-| macOS | [DMG](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.4/PassSphere-0.4.4-macOS.dmg) |
-| Linux | [AppImage](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.4/PassSphere-0.4.4-Linux.AppImage) |
-| Integrity verification | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.4.4/SHA256SUMS.txt) |
+| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-Setup-0.5.0.exe) |
+| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-Android.apk) |
+| Chrome, Edge, Brave, Opera, Vivaldi | [Chromium extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-chromium.zip) |
+| Firefox | [Firefox extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-firefox.zip) |
+| Safari | [Xcode project (ZIP; signing required)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-Safari-Xcode.zip) |
+| macOS | [DMG](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-macOS.dmg) |
+| Linux | [AppImage](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-Linux.AppImage) |
+| Integrity verification | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/SHA256SUMS.txt) |
 
-[All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.4) · [Release notes](release-notes/v0.4.4.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53170495189) · [Prior SAST report](security/SAST-v0.4.2.md)
+[All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.5.0) · [Release notes](release-notes/v0.5.0.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53278639055) · [Prior SAST report](security/SAST-v0.4.2.md)
 
-**Development prerelease:** desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. Physical-device, live Google Drive, production signing and independent assessment are not yet verified. See [owner validation](security/OWNER-VALIDATION.md).
+**Development prerelease:** desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. All six required build jobs passed and release checksums were verified. Extended Windows/macOS runtime checks passed, but Android emulator instrumentation failed on API 30 and 35; physical-device, live Google Drive, production signing and independent assessment are not yet verified. See [owner validation](security/OWNER-VALIDATION.md).
 
 ## What's new in 0.5.0
 
