@@ -1,0 +1,65 @@
+name: Publish PassSphere landing site
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'scripts/site-metrics.mjs'
+      - 'tests/landing.spec.mjs'
+      - 'tests/site-metrics.test.mjs'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: passsphere-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify aggregate counter
+        run: node --test tests/site-metrics.test.mjs
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/landing.spec.mjs --browser=chromium
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: landing-visual-checks
+          path: test-results/landing-*.png
+          if-no-files-found: ignore
+      - name: Refresh public GitHub download statistics
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api --paginate --slurp 'repos/Maloyroyorko/PassSphere/releases?per_page=100' > "$RUNNER_TEMP/passsphere-releases.json"; then
+            node scripts/site-metrics.mjs "$RUNNER_TEMP/passsphere-releases.json" site/metrics.json || echo 'Download statistics unavailable; using the untracked placeholder.'
+          else
+            echo 'GitHub download statistics unavailable; using the untracked placeholder.'
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Deploy static website
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -6,6 +6,10 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 
 > Development prerelease (0.5.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
+## PassSphere website
+
+[Landing page, downloads, security, privacy and documentation](https://maloyroyorko.github.io/PassSphere/) — GitHub Pages deployment requires the repository's Pages source to be GitHub Actions. The site includes aggregate release download counts; active users are not tracked.
+
 ## Downloads — v0.5.0
 
 **Public OAuth registration is required before distributing a direct Google login build.** The current prerelease includes the integration code, but desktop downloads retain developer JSON configuration; Android requires the registered signing identity. Browser extensions still use encrypted manual transfer.
