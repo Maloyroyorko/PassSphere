@@ -6,6 +6,8 @@ const {randomUUID,createHash}=require('node:crypto');
 app.enableSandbox();
 let win, backupFolder=null, driveBusy=false,driveToken=null,driveConnection=null,driveFileIds=new Set(),driveGeneration=0;
 const drive=require('./drive.cjs');
+const {loadClient}=require('./oauth-client.cjs');
+const publicClient=loadClient();
 let dialogDepth=0,dialogGraceUntil=0;
 function signalLock(){if(win&&!win.isDestroyed())win.webContents.executeJavaScript("window.dispatchEvent(new Event('passsphere-lock'))").catch(()=>{});}
 async function nativeDialog(operation){
@@ -66,7 +68,7 @@ async function registerBackup(){
   });
   ipcMain.handle('drive:request',async(e,action,payload,connection)=>{
     if(!trusted(e))return {ok:false,error:'Unavailable'};
-    if(action==='status')return {ok:true,connected:!!driveToken,connection:driveConnection};
+    if(action==='status')return {ok:true,connected:!!driveToken,connection:driveConnection,oauthMode:publicClient?'public':'custom'};
     if(action==='disconnect'){
       const token=driveToken;driveToken=null;driveConnection=null;driveFileIds.clear();driveGeneration++;
       if(!token)return {ok:true};
@@ -78,17 +80,20 @@ async function registerBackup(){
     try{
       if(action==='connect'){
         if(driveToken)return {ok:true};
-        const agreed=await nativeDialog(()=>dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Continue'],defaultId:0,cancelId:0,title:'Google Drive backup',message:'Authorize PassSphere encrypted backups?',detail:'Select a Desktop OAuth client JSON. Only the narrow drive.file permission is requested; tokens are held in memory for this app session.'}));
+        const agreed=await nativeDialog(()=>dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Continue'],defaultId:0,cancelId:0,title:'Google Drive backup',message:'Authorize PassSphere encrypted backups?',detail:publicClient?'Continue in your browser with your own Google account. PassSphere requests only access to its Drive files.':'This developer build requires a Desktop OAuth client JSON. Tokens are held in memory for this session.'}));
         if(agreed.response!==1)return {ok:false,error:'Connection cancelled'};
+        let config=publicClient;
+        if(!config){
         const chosen=await nativeDialog(()=>dialog.showOpenDialog(win,{title:'Select Google Desktop OAuth client JSON',properties:['openFile'],filters:[{name:'OAuth client JSON',extensions:['json']}]}));
         if(chosen.canceled||!chosen.filePaths[0])return {ok:false,error:'Connection cancelled'};
-        const file=await fs.open(chosen.filePaths[0],'r');let config;
+        const file=await fs.open(chosen.filePaths[0],'r');
         try{
           const stat=await file.stat();if(!stat.isFile()||stat.size>65536)throw Error('Invalid OAuth file');
           const buf=Buffer.alloc(65537);
           try{const {bytesRead}=await file.read(buf,0,buf.length,0);if(bytesRead>65536)throw Error('Invalid OAuth file');config=drive.credentials(buf.subarray(0,bytesRead).toString('utf8'));}
           finally{buf.fill(0);}
         }finally{await file.close();}
+        }
         const token=await drive.authorize(config,url=>shell.openExternal(url));
         if(generation!==driveGeneration){await drive.revoke(token).catch(()=>{});return {ok:false,error:'Connection cancelled'};}
         driveToken=token;driveConnection=randomUUID();return {ok:true};

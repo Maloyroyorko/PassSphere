@@ -19,12 +19,13 @@ test('Drive multipart accepts only canonical encrypted snapshot and fixed endpoi
   let called=0;
   const fake=async(url,options)=>{
     called++;assert.equal(new URL(url).origin,'https://www.googleapis.com');assert.equal(options.redirect,'error');
-    assert(options.body.includes(raw));assert(!options.body.includes('synthetic-test-passphrase'));
+    if(called===1)return new Response(JSON.stringify({files:[{id:'folder-1'}]}));
+    assert(options.body.includes('"parents":["folder-1"]'));assert(options.body.includes(raw));assert(!options.body.includes('synthetic-test-passphrase'));
     assert.equal(options.headers.Authorization,'Bearer synthetic');return new Response(JSON.stringify({id:'test'}));
   };
   await assert.rejects(upload('{"password":"test"}','synthetic',fake));
   assert.equal(called,0);
-  assert.equal(await upload(raw,'synthetic',fake),true);assert.equal(called,1);
+  assert.equal(await upload(raw,'synthetic',fake),true);assert.equal(called,2);
   await assert.rejects(upload(raw,'synthetic',async()=>({ok:false})));
 });
 test('origin matching refuses lookalikes, cleartext, non-web and embedded credentials',()=>{
@@ -48,6 +49,31 @@ test('Drive history, bounded encrypted download, and revocation use fixed endpoi
 
 test('Drive upload rejects oversized and malformed acknowledgements',async()=>{
  const salt=newSalt(),key=await derive('synthetic-test-passphrase',salt),raw=await seal([],key,salt);
- await assert.rejects(upload(raw,'synthetic',async()=>new Response('x'.repeat(65537))));
- await assert.rejects(upload(raw,'synthetic',async()=>new Response(JSON.stringify({id:'invalid/id'}))));
+ for(const response of ['x'.repeat(65537),JSON.stringify({id:'invalid/id'})]){
+   let calls=0;await assert.rejects(upload(raw,'synthetic',async()=>new Response(++calls===1?JSON.stringify({files:[{id:'folder-1'}]}):response)));assert.equal(calls,2);
+ }
+});
+
+test('Drive folder creation uses only application-owned metadata',async()=>{
+ const {backupFolder}=createRequire(import.meta.url)('../desktop/drive.cjs');let count=0;
+ assert.equal(await backupFolder('synthetic',async(url,options)=>{
+   assert.equal(new URL(url).origin,'https://www.googleapis.com');count++;
+   if(count===1){assert(new URL(url).searchParams.get('q').includes("value='backups-v1'"));return new Response(JSON.stringify({files:[]}));}
+   assert.equal(options.method,'POST');assert.deepEqual(JSON.parse(options.body),{name:'PassSphere Backups',mimeType:'application/vnd.google-apps.folder',appProperties:{passsphere:'backups-v1'}});return new Response(JSON.stringify({id:'folder-2'}));
+ }), 'folder-2');
+ assert.equal(count,2);
+ await assert.rejects(backupFolder('synthetic',async()=>new Response(JSON.stringify({files:[{id:'../invalid'}]}))));
+});
+
+test('registered desktop client configuration loads only valid installed credentials',async()=>{
+ const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {loadClient}=createRequire(import.meta.url)('../desktop/oauth-client.cjs');
+ const dir=await mkdtemp(join(tmpdir(),'passsphere-oauth-')),file=join(dir,'client.json');
+ try{
+   assert.equal(loadClient(file),null);
+   await writeFile(file,JSON.stringify({web:c}));assert.equal(loadClient(file),null);
+   await writeFile(file,JSON.stringify({installed:c}));assert.deepEqual(loadClient(file),c);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });

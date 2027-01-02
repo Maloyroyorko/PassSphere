@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 test.setTimeout(90000);
 const root=new URL('../vault/',import.meta.url);
-const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.mjs','app.mjs'],['/crypto.mjs','crypto.mjs'],['/fill.mjs','fill.mjs'],['/search.mjs','search.mjs'],['/cloud.mjs','cloud.mjs'],['/storage.mjs','storage.mjs'],['/style.css','style.css']]);
+const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.mjs','app.mjs'],['/crypto.mjs','crypto.mjs'],['/fill.mjs','fill.mjs'],['/search.mjs','search.mjs'],['/cloud.mjs','cloud.mjs'],['/storage.mjs','storage.mjs'],['/attempts.mjs','attempts.mjs'],['/style.css','style.css']]);
 for(const name of ['scrypt','hmac','sha2','utils','_md','_u64'])assets.set('/vendor/'+name+'.js','vendor/'+name+'.js');
 let server,base;
 test.beforeAll(async()=>{
@@ -222,7 +222,7 @@ test('wrong passphrase lockout grows and survives reload; locked export is absen
   await page.locator('#lockBtn').click();
   await expect(page.locator('#lockedBackupBtn')).toHaveCount(0);
   await expect(page.locator('#backupBtn')).toBeHidden();
-  for(const delay of [2000,4000,8000,16000,60000]){
+  for(const delay of [2000,2000,2000,2000,60000,120000]){
     await page.locator('#master').fill('synthetic-wrong-passphrase');await page.locator('#unlockBtn').click();
     await expect(page.locator('#attemptStatus')).toContainText('Retry in');
     await expect(page.locator('#unlockBtn')).toBeDisabled();
@@ -253,4 +253,26 @@ test('favorite filter and star never trigger backup; locked UI cannot export',as
   expect(await page.evaluate(()=>window.backupCalls)).toBe(before);
   await page.locator('#lockBtn').click();await page.locator('#backupBtn').evaluate(b=>b.click());
   expect(await page.evaluate(()=>window.backupCalls)).toBe(before);
+});
+
+test('failed attempt threshold is configurable only in the unlocked vault and persists',async({page})=>{
+  await page.clock.install();await page.goto(base);
+  await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#settingsBtn').click();
+  await expect(page.locator('#attemptLimit')).toHaveValue('5');
+  await page.locator('#attemptLimit').selectOption('3');
+  await page.locator('#lockBtn').click();await page.reload();
+  await expect(page.locator('#attemptLimit')).toBeHidden();
+  for(let i=0;i<3;i++){
+    await page.locator('#master').fill('synthetic-wrong-passphrase');await page.locator('#unlockBtn').click();
+    await expect(page.locator('#attemptStatus')).toContainText('Retry in');
+    await page.clock.fastForward(3000);
+    if(i<2)await expect(page.locator('#unlockBtn')).toBeEnabled();
+    else await expect(page.locator('#unlockBtn')).toBeDisabled();
+  }
+  await page.clock.fastForward(60000);
+  await page.locator('#master').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#settingsBtn').click();await expect(page.locator('#attemptLimit')).toHaveValue('3');
 });

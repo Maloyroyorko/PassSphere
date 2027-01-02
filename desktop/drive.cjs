@@ -52,8 +52,9 @@ async function upload(raw,token,request=fetch){
   const {parseEnvelope}=await import('../vault/crypto.mjs');
   const canonical=JSON.stringify(parseEnvelope(raw));
   if(canonical!==raw)throw Error('Noncanonical encrypted vault');
+  const folder=await backupFolder(token,request);
   const boundary='passsphere_'+random(),name='PassSphere-'+new Date().toISOString().replace(/[:.]/g,'-')+'.passsphere';
-  const metadata=JSON.stringify({name,mimeType:'application/json',appProperties:{passsphere:'vault-v1'}});
+  const metadata=JSON.stringify({name,mimeType:'application/json',parents:[folder],appProperties:{passsphere:'vault-v1'}});
   const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+canonical+'\r\n--'+boundary+'--\r\n';
   const response=await request(UPLOAD,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});
   if(!response.ok)throw Error('Drive upload failed');
@@ -69,6 +70,17 @@ async function bounded(response,limit){
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit)throw Error('Drive response exceeds limit');chunks.push(Buffer.from(value));}}
   finally{await reader.cancel().catch(()=>{});}
   return Buffer.concat(chunks).toString('utf8');
+}
+const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(id);
+async function backupFolder(token,request=fetch){
+  const headers={Authorization:'Bearer '+token};
+  const u=new URL(FILES);
+  u.search=new URLSearchParams({q:"trashed = false and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='passsphere' and value='backups-v1' }",fields:'files(id)',pageSize:'100',orderBy:'createdTime asc'}).toString();
+  const data=JSON.parse(await bounded(await request(u.href,{headers,redirect:'error',signal:AbortSignal.timeout(20000)}),65536));
+  if(!Array.isArray(data.files))throw Error('Invalid folder response');
+  if(data.files.length){if(!validId(data.files[0].id))throw Error('Invalid folder ID');return data.files[0].id;}
+  const result=JSON.parse(await bounded(await request(FILES+'?fields=id',{method:'POST',headers:{...headers,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(20000),body:JSON.stringify({name:'PassSphere Backups',mimeType:'application/vnd.google-apps.folder',appProperties:{passsphere:'backups-v1'}})}),65536));
+  if(!validId(result.id))throw Error('Invalid folder ID');return result.id;
 }
 async function list(token,request=fetch){
   const u=new URL(FILES);
@@ -88,4 +100,4 @@ async function revoke(token,request=fetch){
   const response=await request('https://oauth2.googleapis.com/revoke',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
   return response.ok;
 }
-module.exports={credentials,authUrl,authorize,upload,list,download,revoke};
+module.exports={credentials,authUrl,authorize,upload,list,download,revoke,backupFolder};

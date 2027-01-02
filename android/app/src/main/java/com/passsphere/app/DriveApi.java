@@ -60,11 +60,27 @@ final class DriveApi {
             }
         }finally{conn.disconnect();}
     }
+    private static String backupFolder(String token)throws Exception{
+        String endpoint=Uri.parse(FILES).buildUpon()
+            .appendQueryParameter("q","trashed = false and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='passsphere' and value='backups-v1' }")
+            .appendQueryParameter("fields","files(id)").appendQueryParameter("pageSize","100")
+            .appendQueryParameter("orderBy","createdTime asc").build().toString();
+        JSONArray folders=new JSONObject(request(endpoint,token,null,null,65536)).getJSONArray("files");
+        if(folders.length()>0){
+            String id=folders.getJSONObject(0).getString("id");
+            if(!validId(id))throw new IllegalStateException("Invalid folder ID");return id;
+        }
+        JSONObject metadata=new JSONObject().put("name","PassSphere Backups")
+            .put("mimeType","application/vnd.google-apps.folder").put("appProperties",new JSONObject().put("passsphere","backups-v1"));
+        String id=new JSONObject(request(FILES+"?fields=id",token,"application/json",metadata.toString().getBytes(StandardCharsets.UTF_8),65536)).getString("id");
+        if(!validId(id))throw new IllegalStateException("Invalid folder ID");return id;
+    }
     static void upload(String token,String raw)throws Exception{
         String canonical=canonical(raw);if(canonical==null)throw new IllegalArgumentException("Invalid snapshot");
+        String folder=backupFolder(token);
         String boundary="passsphere_"+UUID.randomUUID().toString().replace("-","");
         String name="PassSphere-"+System.currentTimeMillis()+"-"+UUID.randomUUID()+".passsphere";
-        JSONObject metadata=new JSONObject().put("name",name).put("mimeType","application/json").put("appProperties",new JSONObject().put("passsphere","vault-v1"));
+        JSONObject metadata=new JSONObject().put("name",name).put("mimeType","application/json").put("parents",new JSONArray().put(folder)).put("appProperties",new JSONObject().put("passsphere","vault-v1"));
         String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+metadata+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+canonical+"\r\n--"+boundary+"--\r\n";
         JSONObject result=new JSONObject(request(UPLOAD,token,"multipart/related; boundary="+boundary,body.getBytes(StandardCharsets.UTF_8),65536));
         if(!validId(result.optString("id")))throw new IllegalStateException("Upload unconfirmed");

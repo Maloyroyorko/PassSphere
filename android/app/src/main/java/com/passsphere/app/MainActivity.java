@@ -49,7 +49,7 @@ import java.util.Set;
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://appassets.androidplatform.net";
     private static final int IMPORT=101, EXPORT=102, MAX=2000000;
-    private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs","/assets/search.mjs","/assets/cloud.mjs","/assets/storage.mjs","/assets/vendor/scrypt.js","/assets/vendor/hmac.js","/assets/vendor/sha2.js","/assets/vendor/utils.js","/assets/vendor/_md.js","/assets/vendor/_u64.js"));
+    private static final Set<String> ASSETS=new java.util.HashSet<>(java.util.Arrays.asList("/assets/index.html","/assets/style.css","/assets/app.mjs","/assets/crypto.mjs","/assets/fill.mjs","/assets/search.mjs","/assets/cloud.mjs","/assets/storage.mjs","/assets/attempts.mjs","/assets/vendor/scrypt.js","/assets/vendor/hmac.js","/assets/vendor/sha2.js","/assets/vendor/utils.js","/assets/vendor/_md.js","/assets/vendor/_u64.js"));
     private WebView web;
     private boolean importPending;
     private int pickerRequest;
@@ -93,7 +93,7 @@ public final class MainActivity extends Activity {
     }
     private void driveRequestOnUi(String id,String action,String payload,String connection){
         if("status".equals(action)){
-            JSONObject result=driveResult(true,null);try{result.put("connected",driveToken!=null);result.put("connection",driveConnection==null?JSONObject.NULL:driveConnection);}catch(Exception ignored){}
+            JSONObject result=driveResult(true,null);try{result.put("oauthMode","public");result.put("connected",driveToken!=null);result.put("connection",driveConnection==null?JSONObject.NULL:driveConnection);}catch(Exception ignored){}
             driveResponse(id,result);return;
         }
         if("disconnect".equals(action)){

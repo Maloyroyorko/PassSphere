@@ -4,7 +4,7 @@
 
 Developed by **Maloy Roy Orko | Web Security Insights**.
 
-> Development candidate (0.4.4). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development candidate (0.5.0 source; 0.4.4 published downloads below until the new CI-verified release is available). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## Downloads — v0.4.4
 
@@ -22,6 +22,12 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 [All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.4.4) · [Release notes](release-notes/v0.4.4.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53170495189) · [Prior SAST report](security/SAST-v0.4.2.md)
 
 **Development prerelease:** desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. Physical-device, live Google Drive, production signing and independent assessment are not yet verified. See [owner validation](security/OWNER-VALIDATION.md).
+
+## What's new in 0.5.0
+
+- Configurable failed-attempt threshold (3–10, default 5), set inside unlocked Settings. A 2-second wait precedes the threshold; the delay at the threshold is 60 seconds and doubles up to 15 minutes. Correct master passphrase resets the counter. Device-local throttling does not protect a copied vault offline.
+- Public OAuth-ready desktop builds and dedicated encrypted backup folder on desktop/Android. The developer must register the application once, then users authorize their own Google Drive. See [public OAuth setup](docs/PUBLIC-OAUTH.md).
+- [0.5.0 candidate notes](release-notes/v0.5.0.md). Direct browser OAuth and live authorization remain pending.
 
 ## Features
 
@@ -99,7 +105,7 @@ The debug APK is produced under `android/app/build/outputs/apk/debug/`. Keep And
 
 Desktop and Android support **Google Drive backups** for user-authorized encrypted snapshots through Google OAuth. Connect, back up now, enable automatic backup after saved changes, or disconnect. The locked screen provides Restore from Google Drive with the 100 newest accessible matching snapshots. Restoration always requires the original backup master passphrase, and replacing an existing vault additionally requires its current master passphrase and confirmation. The app never sends the passphrase or decrypted entries to Drive.
 
-Desktop setup: enable Drive API in your own Google Cloud project, configure the consent screen and test users, create a **Desktop app** OAuth client, download its client JSON, and select that file when prompted. Authentication uses the external browser, a loopback callback with state and PKCE, and the narrow `drive.file` scope. Access tokens are held only in memory for the current upload; no refresh token is persisted. Actual Google authorization requires your own configured client and account.
+Desktop setup: registered distributions launch Google's consent screen directly. Unconfigured developer builds retain the JSON fallback. See [public OAuth setup](docs/PUBLIC-OAUTH.md).
 
 Android setup: in the same Google Cloud project, enable Drive API, configure your consent screen and test users, create an Android OAuth client for package `com.passsphere.app` and register the SHA-1 of the signing certificate used by the APK. Install on a Google Play Services compatible device. Open the vault, choose Google Drive backups, connect and grant the narrow file scope. The app holds the access token only in memory while running. Reconnect after expiration or restart; opt-in automatic snapshots run after saved changes while authorized; automatic upload is disabled when the vault locks; re-enable after unlocking and connecting. Manual encrypted file export remains available. A debug APK uses a build-specific signing key; register a stable production signing identity for distribution. OAuth clients in the same Cloud project must be tested for cross-device file visibility.
 

@@ -2,6 +2,7 @@ import {CURRENT_VERSION,MAX_FILE,parseEnvelope,newSalt,derive,seal,openVault,gen
 import {fillActive,safeOrigin} from './fill.mjs';
 import {filterEntries,categories,health} from './search.mjs';
 import {cloudAvailable,cloudRequest} from './cloud.mjs';
+import {attemptDelay,validAttemptLimit,DEFAULT_ATTEMPT_LIMIT} from './attempts.mjs';
 import {commitCiphertext} from './storage.mjs';
 const $=id=>document.getElementById(id);
 const keyName='passsphere.v1.encrypted';
@@ -11,6 +12,9 @@ let favoritesOnly=false,idleMinutes=2,cloudAuto=false,cloudQueued=null,cloudRunn
 try{const n=Number(localStorage.getItem('passsphere.idle'));if([1,2,5,10].includes(n))idleMinutes=n;}catch{}
 const idleMs=()=>idleMinutes*60000;
 const attemptKey='passsphere.unlock-attempts.v1';
+const limitKey='passsphere.unlock-limit.v1';
+let attemptLimit=DEFAULT_ATTEMPT_LIMIT;
+try{const n=Number(localStorage.getItem(limitKey));if(validAttemptLimit(n))attemptLimit=n;}catch{storageOk=false;}
 function loadAttempts(){
   try{
     const state=JSON.parse(localStorage.getItem(attemptKey)||'null');
@@ -25,9 +29,9 @@ function persistAttempts(){
 }
 function failAttempt(){
   loadAttempts();failures=Math.min(20,failures+1);
-  const delay=failures<5?2000*2**(failures-1):Math.min(900000,60000*2**(failures-5));
+  const delay=attemptDelay(failures,attemptLimit);
   retryAfter=Date.now()+delay;persistAttempts();
-  if(session&&(!storageOk||failures>=5))lock('Vault locked after repeated failed passphrase attempts.');
+  if(session&&(!storageOk||failures>=attemptLimit))lock('Vault locked after repeated failed passphrase attempts.');
   updateAttemptStatus();
 }
 function clearAttempts(){failures=0;retryAfter=0;persistAttempts();if(!storageOk){lock('Local security storage unavailable.');throw Error('Security storage unavailable');}}
@@ -105,8 +109,14 @@ $('autoBackupBtn').onclick=async()=>{
 function clearPanels(){$('settingsPanel').hidden=true;$('cloudPanel').hidden=true;}
 function hideCloudHistory(){cloudHistoryOpen=false;$('cloudHistory').hidden=true;$('cloudList').replaceChildren();}
 function refreshIdle(){$('idleSelect').value=String(idleMinutes);$('lockLabel').textContent='Auto-lock after '+idleMinutes+' minute'+(idleMinutes===1?'':'s');}
-$('settingsBtn').onclick=()=>{if(session&&!busy){clearForm();clearRotate();clearBio();clearPanels();refreshIdle();$('settingsPanel').hidden=false;}};
+$('settingsBtn').onclick=()=>{if(session&&!busy){clearForm();clearRotate();clearBio();clearPanels();refreshIdle();$('attemptLimit').value=String(attemptLimit);$('settingsPanel').hidden=false;}};
 $('closeSettings').onclick=clearPanels;$('idleSelect').onchange=()=>{const n=Number($('idleSelect').value);if(!session||![1,2,5,10].includes(n))return;idleMinutes=n;touchIdle();try{localStorage.setItem('passsphere.idle',String(n));}catch{}refreshIdle();};
+$('attemptLimit').onchange=()=>{
+  const n=Number($('attemptLimit').value);
+  if(!session||busy||retryBlocked()||!validAttemptLimit(n)){$('attemptLimit').value=String(attemptLimit);return;}
+  try{localStorage.setItem(limitKey,String(n));attemptLimit=n;touchIdle();notify('Failed-attempt threshold updated.');}
+  catch{$('attemptLimit').value=String(attemptLimit);notify('Unable to save security settings.');}
+};
 async function refreshCloud(){
   if(!cloudAvailable())return;
   const ticket=epoch, consent=cloudConsent;
@@ -114,8 +124,8 @@ async function refreshCloud(){
     const result=await cloudRequest('status');
     if(ticket!==epoch||consent!==cloudConsent)return;
     const connected=!!result.connected&&typeof result.connection==='string'&&!!result.connection;if(!connected)pauseCloud();
-    $('cloudStatus').textContent=connected?'Connected for this session':'Not connected — connect to authorize encrypted backups';
-    $('cloudConnect').disabled=connected;$('cloudNow').disabled=!connected;$('cloudDisconnect').disabled=!connected;$('cloudAuto').checked=cloudAuto;$('cloudAuto').disabled=!connected;
+    $('cloudStatus').textContent=connected?'Connected for this session':result.oauthMode==='custom'?'Developer setup needed — this build has no registered PassSphere OAuth client.':'Not connected — sign in to Google to authorize encrypted backups';
+    $('cloudConnect').textContent=result.oauthMode==='custom'?'Connect with developer OAuth JSON':'Continue with Google';$('oauthSetup').hidden=result.oauthMode!=='custom';$('cloudConnect').disabled=connected;$('cloudNow').disabled=!connected;$('cloudDisconnect').disabled=!connected;$('cloudAuto').checked=cloudAuto;$('cloudAuto').disabled=!connected;
   }catch{$('cloudStatus').textContent='Drive unavailable';}
 }
 async function queueCloud(raw){
