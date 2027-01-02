@@ -23,14 +23,17 @@ test('homepage renders metrics with no user tracking and interactive cooldown pr
   await page.route('**/metrics.json',r=>r.fulfill({json:{updated:'2027-01-02T12:00:00Z',total:126,desktop:100,android:20,extensions:6,activeUsers:null}}));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base);
-  await expect(page.getByRole('heading',{level:1})).toContainText('Privacy starts');
+  await expect(page.getByRole('heading',{level:1})).toContainText('Keep secrets');
   await expect(page.locator('[data-metric="total"]')).toHaveText('126');
   await expect(page.getByText('Not tracked',{exact:true})).toBeVisible();
-  await expect(page.getByRole('link',{name:'Download Windows EXE ↓'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Windows EXE ↓'})).toBeVisible();
   await page.locator('#threshold').fill('3');
   await expect(page.locator('#threshold-value')).toHaveText('3');
   await expect(page.locator('#delay-bars')).toContainText('1–2');
   await expect(page.locator('#delay-bars')).toContainText('15m');
+  await expect(page.locator('figure.diagram')).toHaveCount(5);
+  await expect(page.locator('body')).not.toContainText('**');
+  await expect(page.locator('link[rel=icon]')).toHaveAttribute('href','./assets/favicon.svg');
   expect(errors).toEqual([]);
 
 });
@@ -46,7 +49,7 @@ test('mobile navigation and each independent page are responsive and accessible'
     expect(res.status()).toBe(200);
     await expect(page.locator('main h1')).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
-    await expect(page.getByRole('link',{name:'Maloy Roy Orko',exact:true}).last()).toHaveAttribute('href','https://www.websecurityinsights.my.id/maloy-roy-orko');
+    await expect(page.getByRole('link',{name:'Maloy Roy Orko',exact:true}).last()).toHaveAttribute('href','https://maloyroyorko.kesug.com/');
   }
 
 });
