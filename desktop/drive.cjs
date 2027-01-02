@@ -3,7 +3,7 @@ const {randomBytes,createHash,timingSafeEqual}=require('node:crypto');
 const SCOPE='https://www.googleapis.com/auth/drive.file';
 const AUTH='https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN='https://oauth2.googleapis.com/token';
-const UPLOAD='https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+const UPLOAD='https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id%2Cname%2Cparents%2Csize';
 const random=()=>randomBytes(32).toString('base64url');
 function credentials(raw){
   if(typeof raw!=='string'||raw.length>65536)throw Error('Invalid OAuth configuration');
@@ -59,8 +59,8 @@ async function upload(raw,token,request=fetch){
   const response=await request(UPLOAD,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});
   if(!response.ok)throw Error('Drive upload failed');
   const result=JSON.parse(await bounded(response,65536));
-  if(typeof result.id!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(result.id))throw Error('Drive did not confirm the upload');
-  return true;
+  if(!validId(result.id)||result.name!==name||!Array.isArray(result.parents)||!result.parents.includes(folder)||String(result.size)!==String(Buffer.byteLength(canonical,'utf8')))throw Error('Drive did not confirm the uploaded file metadata');
+  return {id:result.id,name:result.name};
 }
 const FILES='https://www.googleapis.com/drive/v3/files';
 async function bounded(response,limit){

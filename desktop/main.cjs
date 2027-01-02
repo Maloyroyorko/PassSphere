@@ -104,7 +104,7 @@ async function registerBackup(){
         if(!driveConnection||connection!==driveConnection)return {ok:false,error:'Drive connection changed; authorize again'};
         const canonical=await canonicalEnvelope(payload);
         if(!canonical||generation!==driveGeneration||token!==driveToken||connection!==driveConnection)return {ok:false,error:'Invalid encrypted snapshot or disconnected'};
-        await drive.upload(canonical,token);return {ok:generation===driveGeneration};
+        const receipt=await drive.upload(canonical,token);return generation===driveGeneration&&token===driveToken?{ok:true,receipt}:{ok:false,error:'Disconnected'};
       }
       if(action==='list'){
         const files=await drive.list(token);if(generation!==driveGeneration)return {ok:false,error:'Disconnected'};

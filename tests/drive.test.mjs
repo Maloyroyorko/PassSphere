@@ -21,11 +21,11 @@ test('Drive multipart accepts only canonical encrypted snapshot and fixed endpoi
     called++;assert.equal(new URL(url).origin,'https://www.googleapis.com');assert.equal(options.redirect,'error');
     if(called===1)return new Response(JSON.stringify({files:[{id:'folder-1'}]}));
     assert(options.body.includes('"parents":["folder-1"]'));assert(options.body.includes(raw));assert(!options.body.includes('synthetic-test-passphrase'));
-    assert.equal(options.headers.Authorization,'Bearer synthetic');return new Response(JSON.stringify({id:'test'}));
+    assert.equal(options.headers.Authorization,'Bearer synthetic');const metadata=JSON.parse(options.body.match(/\r\n\r\n(\{[^\r\n]+\})\r\n--/)[1]);return new Response(JSON.stringify({id:'test',name:metadata.name,parents:['folder-1'],size:String(Buffer.byteLength(raw))}));
   };
   await assert.rejects(upload('{"password":"test"}','synthetic',fake));
   assert.equal(called,0);
-  assert.equal(await upload(raw,'synthetic',fake),true);assert.equal(called,2);
+  const receipt=await upload(raw,'synthetic',fake);assert.equal(receipt.id,'test');assert.match(receipt.name,/^PassSphere-.*\.passsphere$/);assert.equal(called,2);
   await assert.rejects(upload(raw,'synthetic',async()=>({ok:false})));
 });
 test('origin matching refuses lookalikes, cleartext, non-web and embedded credentials',()=>{
@@ -76,4 +76,15 @@ test('registered desktop client configuration loads only valid installed credent
    await writeFile(file,JSON.stringify({web:c}));assert.equal(loadClient(file),null);
    await writeFile(file,JSON.stringify({installed:c}));assert.deepEqual(loadClient(file),c);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('Drive upload rejects a receipt with mismatched parent, name or size',async()=>{
+ const salt=newSalt(),key=await derive('synthetic-receipt-passphrase',salt),raw=await seal([],key,salt);
+ for(const patch of [{parents:['other']},{name:'other.passsphere'},{size:'1'}]){
+   let calls=0;await assert.rejects(upload(raw,'synthetic',async(url,options)=>{
+     if(++calls===1)return new Response(JSON.stringify({files:[{id:'folder-1'}]}));
+     const meta=JSON.parse(options.body.match(/\r\n\r\n(\{[^\r\n]+\})\r\n--/)[1]);
+     return new Response(JSON.stringify({id:'test',name:meta.name,parents:['folder-1'],size:String(Buffer.byteLength(raw)),...patch}));
+   }),/metadata/);assert.equal(calls,2);
+ }
 });

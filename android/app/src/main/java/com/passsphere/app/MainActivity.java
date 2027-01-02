@@ -132,7 +132,7 @@ public final class MainActivity extends Activity {
             JSONObject response;
             try{
                 response=driveResult(true,null);
-                if("upload".equals(action))DriveApi.upload(token,payload);
+                if("upload".equals(action))response.put("receipt",DriveApi.upload(token,payload));
                 else if("list".equals(action))response.put("files",DriveApi.list(token));
                 else response.put("raw",DriveApi.download(token,payload));
             }catch(Exception e){response=driveResult(false,"Drive operation failed; reconnect or try again");}

@@ -9,7 +9,7 @@ const keyName='passsphere.v1.encrypted';
 const fields=['title','username','category','password','url','notes'];
 let session=null, stored=null, pending=null, epoch=0, busy=false, editing=null, last=0, failures=0, retryAfter=0, storageOk=true,bioRequest=null;
 let favoritesOnly=false,idleMinutes=2,cloudAuto=false,cloudQueued=null,cloudRunning=false,cloudHistoryOpen=false,cloudConsent=0;
-let cloudConnecting=false,cloudRefreshSerial=0,reopenCloudAfterConnect=false,cloudConnectMessage='';
+let cloudConnecting=false,cloudRefreshSerial=0,reopenCloudAfterConnect=false,cloudConnectMessage='',lastDriveReceipt=null,cloudManualUploading=false;
 try{const n=Number(localStorage.getItem('passsphere.idle'));if([1,2,5,10].includes(n))idleMinutes=n;}catch{}
 const idleMs=()=>idleMinutes*60000;
 const attemptKey='passsphere.unlock-attempts.v1';
@@ -75,9 +75,19 @@ function gate(){
 function clearForm(){
   $('entryForm').reset();$('entryStrength').textContent='';$('password').type='password';$('reveal').textContent='Show';$('editor').hidden=true;editing=null;
 }
+function clearDriveReceipt(){lastDriveReceipt=null;$('cloudReceipt').hidden=true;}
+function recordDriveReceipt(result){
+  const r=result?.receipt;if(result?.ok!==true||typeof r?.id!=='string'||!/^[-_A-Za-z0-9]{1,256}$/.test(r.id)||typeof r.name!=='string'||!/^PassSphere-[A-Za-z0-9_-]{1,160}\.passsphere$/.test(r.name)){clearDriveReceipt();return false;}
+  lastDriveReceipt={id:r.id,name:r.name};$('cloudLast').textContent='Last encrypted backup: '+new Date().toLocaleString()+' · '+r.name+' · My Drive / PassSphere Backups';$('cloudReceipt').hidden=false;return true;
+}
+$('copyDriveLink').onclick=async()=>{
+  if(!session||!lastDriveReceipt)return;
+  const url='https://drive.google.com/file/d/'+lastDriveReceipt.id+'/view';
+  try{if(window.PassSphereDesktop?.copySecret)await window.PassSphereDesktop.copySecret(url);else if(window.PassSphereAndroid?.copySecret)window.PassSphereAndroid.copySecret(url);else await navigator.clipboard.writeText(url);notify('Drive file link copied. Paste it into your browser using the authorized Google account.');}catch{notify('Could not copy Drive link. Search for the exact filename above.');}
+};
 function pauseCloud(){cloudConsent++;cloudAuto=false;cloudQueued=null;$('cloudAuto').checked=false;$('cloudAuto').disabled=true;}
 function lock(message='Vault locked.'){
-  clearTimeout(idleTimer);epoch++;session=null;pending=null;busy=false;bioRequest=null;pauseCloud();
+  clearTimeout(idleTimer);epoch++;session=null;pending=null;busy=false;bioRequest=null;pauseCloud();clearDriveReceipt();$('cloudLast').textContent='';
   $('master').value='';$('confirm').value='';$('currentMaster').value='';$('masterStrength').textContent='';$('search').value='';$('importFile').value='';
   clearForm();clearRotate();clearBio();clearPanels();hideCloudHistory();favoritesOnly=false;$('favoriteBtn').setAttribute('aria-pressed','false');$('favoriteBtn').classList.remove('selected');$('categoryFilter').replaceChildren(new Option('All categories',''));$('sortFilter').value='alpha';$('matches').textContent='0 entries';$('health').textContent='';$('entries').replaceChildren();$('count').textContent='0';gate();notify(message);
 }
@@ -145,7 +155,7 @@ async function refreshCloud(){
     $('cloudStatus').textContent=connected?'Connected for this session':result.oauthMode==='custom'?'Developer setup needed — this build has no registered PassSphere OAuth client.':'Not connected — sign in to Google to authorize encrypted backups';
     $('cloudConnect').textContent=result.oauthMode==='custom'?'Connect with developer OAuth JSON':'Continue with Google';
     $('oauthSetup').hidden=result.oauthMode!=='custom';
-    $('cloudConnect').disabled=connected;$('cloudNow').disabled=!connected;$('cloudDisconnect').disabled=!connected;
+    $('cloudConnect').disabled=connected;$('cloudNow').disabled=!connected||cloudManualUploading;$('cloudDisconnect').disabled=!connected;
     $('cloudAuto').checked=cloudAuto;$('cloudAuto').disabled=!connected;
     return connected;
   }catch{
@@ -159,7 +169,7 @@ async function refreshCloud(){
 }
 async function queueCloud(raw){
   cloudQueued={raw,consent:cloudConsent,ticket:epoch};
-  if(cloudRunning)return;
+  if(cloudRunning||cloudManualUploading)return;
   cloudRunning=true;
   const live=s=>!!session&&cloudAuto&&s.consent===cloudConsent&&s.ticket===epoch;
   try{
@@ -170,10 +180,10 @@ async function queueCloud(raw){
         const status=await cloudRequest('status');
         if(!live(snapshot))continue;
         if(!status.connected||typeof status.connection!=='string'||!status.connection){pauseCloud();$('cloudLast').textContent='Automatic backup paused — reconnect Google Drive.';continue;}
+        clearDriveReceipt();$('cloudLast').textContent='Uploading encrypted backup…';
         const result=await cloudRequest('upload',snapshot.raw,status.connection);
         if(!live(snapshot))continue;
-        $('cloudLast').textContent=result.ok?'Last encrypted backup: '+new Date().toLocaleString():'Backup failed; vault remains saved locally.';
-        if(!result.ok)pauseCloud();
+        if(!recordDriveReceipt(result)){$('cloudLast').textContent='Backup upload could not be confirmed; vault remains saved locally.';pauseCloud();}
       }catch{if(live(snapshot)){pauseCloud();$('cloudLast').textContent='Backup failed; vault remains saved locally.';}}
     }
   }finally{cloudRunning=false;}
@@ -198,19 +208,22 @@ $('cloudConnect').onclick=async()=>{
   }else{showDriveGateStatus();notify('');}
 };
 $('cloudNow').onclick=async()=>{
-  if(!session||busy||!stored||cloudConnecting)return;
+  if(!session||busy||!stored||cloudConnecting||cloudManualUploading)return;
+  if(cloudRunning){notify('Automatic backup is in progress. Wait for its result.');return;}
+  cloudManualUploading=true;$('cloudNow').disabled=true;clearDriveReceipt();$('cloudLast').textContent='Checking Google Drive…';
   const ticket=epoch, consent=cloudConsent, snapshot=stored;
   const live=()=>session&&ticket===epoch&&consent===cloudConsent;
   try{
     const status=await cloudRequest('status');
     if(!live())return;
-    if(!status.connected||!status.connection){notify('Reconnect Google Drive.');return;}
+    if(!status.connected||!status.connection){$('cloudLast').textContent='Backup not uploaded — reconnect Google Drive.';notify('Reconnect Google Drive.');return;}
+    clearDriveReceipt();$('cloudLast').textContent='Uploading encrypted backup…';
     const result=await cloudRequest('upload',snapshot,status.connection);
     if(!live())return;
-    notify(result.ok?'Encrypted snapshot uploaded.':result.error||'Upload failed.');
-    if(result.ok)$('cloudLast').textContent='Last encrypted backup: '+new Date().toLocaleString();
-    await refreshCloud();
-  }catch{if(live())notify('Encrypted backup failed.');}
+    if(recordDriveReceipt(result))notify('Encrypted snapshot uploaded. Copy the Drive file link to verify.');
+    else{notify(result.error||'Upload could not be confirmed.');$('cloudLast').textContent='Backup upload could not be confirmed; vault remains saved locally.';}
+  }catch{if(live()){clearDriveReceipt();$('cloudLast').textContent='Backup upload could not be confirmed; vault remains saved locally.';notify('Encrypted backup failed.');}}
+  finally{cloudManualUploading=false;if(session){void refreshCloud();if(cloudAuto&&cloudQueued)void queueCloud(cloudQueued.raw);}}
 };
 $('cloudAuto').onchange=()=>{
   if(!session)return;
@@ -220,7 +233,7 @@ $('cloudAuto').onchange=()=>{
 };
 $('cloudDisconnect').onclick=async()=>{
   if(!session||!await confirmAction('Disconnect Google Drive? Existing encrypted snapshots will remain.'))return;
-  pauseCloud();cloudConnectMessage='';reopenCloudAfterConnect=false;
+  pauseCloud();clearDriveReceipt();$('cloudLast').textContent='';cloudConnectMessage='';reopenCloudAfterConnect=false;
   const r=await cloudRequest('disconnect');notify(r.ok?'Google Drive disconnected.':r.error||'Disconnected locally; revoke account access in Google settings if needed.');await refreshCloud();
 };
 $('cloudRestoreBtn').onclick=async()=>{

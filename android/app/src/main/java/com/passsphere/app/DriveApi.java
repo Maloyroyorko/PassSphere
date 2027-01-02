@@ -15,7 +15,7 @@ import java.util.UUID;
 final class DriveApi {
     static final String SCOPE="https://www.googleapis.com/auth/drive.file";
     private static final String FILES="https://www.googleapis.com/drive/v3/files";
-    private static final String UPLOAD="https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id";
+    private static final String UPLOAD="https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id%2Cname%2Cparents%2Csize";
     private static final int MAX=2000000;
     private static boolean exactInt(JSONObject o,String field,int value){
         Object v=o.opt(field);return v instanceof Number&&Double.isFinite(((Number)v).doubleValue())&&((Number)v).doubleValue()==value;
@@ -75,7 +75,7 @@ final class DriveApi {
         String id=new JSONObject(request(FILES+"?fields=id",token,"application/json",metadata.toString().getBytes(StandardCharsets.UTF_8),65536)).getString("id");
         if(!validId(id))throw new IllegalStateException("Invalid folder ID");return id;
     }
-    static void upload(String token,String raw)throws Exception{
+    static JSONObject upload(String token,String raw)throws Exception{
         String canonical=canonical(raw);if(canonical==null)throw new IllegalArgumentException("Invalid snapshot");
         String folder=backupFolder(token);
         String boundary="passsphere_"+UUID.randomUUID().toString().replace("-","");
@@ -83,7 +83,9 @@ final class DriveApi {
         JSONObject metadata=new JSONObject().put("name",name).put("mimeType","application/json").put("parents",new JSONArray().put(folder)).put("appProperties",new JSONObject().put("passsphere","vault-v1"));
         String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+metadata+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+canonical+"\r\n--"+boundary+"--\r\n";
         JSONObject result=new JSONObject(request(UPLOAD,token,"multipart/related; boundary="+boundary,body.getBytes(StandardCharsets.UTF_8),65536));
-        if(!validId(result.optString("id")))throw new IllegalStateException("Upload unconfirmed");
+        JSONArray parents=result.optJSONArray("parents");boolean matched=false;if(parents!=null)for(int i=0;i<parents.length();i++){if(folder.equals(parents.optString(i)))matched=true;}
+        if(!validId(result.optString("id"))||!name.equals(result.optString("name"))||!matched||!String.valueOf(canonical.getBytes(StandardCharsets.UTF_8).length).equals(result.optString("size")))throw new IllegalStateException("Upload metadata unconfirmed");
+        return new JSONObject().put("id",result.getString("id")).put("name",result.getString("name"));
     }
     static JSONArray list(String token)throws Exception{
         String endpoint=Uri.parse(FILES).buildUpon()

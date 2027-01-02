@@ -156,7 +156,7 @@ test('stale auto-backup consent cannot upload across lock and renewed connection
           if(t.defer){t.defer=false;return new Promise(resolve=>{t.resolve=resolve;});}
           return {ok:true,connected:true,connection:t.connection};
         }
-        if(action==='upload'){t.uploads.push({connection,payload});return {ok:connection===t.connection};}
+        if(action==='upload'){t.uploads.push({connection,payload});return {ok:connection===t.connection,receipt:{id:'sample',name:'PassSphere-synthetic.passsphere'}};}
         return {ok:false};
       }
     };
@@ -279,13 +279,13 @@ test('failed attempt threshold is configurable only in the unlocked vault and pe
 
 test('Drive authorization survives the required background lock and reopens only after unlock',async({page})=>{
   await page.addInitScript(()=>{
-    let connected=false;window.uploads=0;window.connections=0;
+    let connected=false;window.uploads=0;window.connections=0;window.copiedLink='';
     window.PassSphereDesktop={
-      backupStatus:async()=>false,writeBackup:async()=> 'disabled',
+      backupStatus:async()=>false,writeBackup:async()=> 'disabled',copySecret:async value=>{window.copiedLink=value;},
       driveRequest:async(action,payload,connection)=>{
         if(action==='status')return {ok:true,connected,connection:connected?'synthetic-connection':null,oauthMode:'public'};
         if(action==='connect'){window.connections++;return new Promise(resolve=>{window.finishOAuth=()=>{connected=true;resolve({ok:true});};});}
-        if(action==='upload'){window.uploads++;return {ok:connected&&connection==='synthetic-connection'&&typeof payload==='string'&&!payload.includes('synthetic-original-master-passphrase')};}
+        if(action==='upload'){window.uploads++;return {ok:connected&&connection==='synthetic-connection'&&typeof payload==='string'&&!payload.includes('synthetic-original-master-passphrase'),receipt:{id:'receipt-1',name:'PassSphere-confirmed.passsphere'}};}
         return {ok:false};
       }
     };
@@ -313,7 +313,10 @@ test('Drive authorization survives the required background lock and reopens only
   await expect(page.locator('#cloudNow')).toBeEnabled();
   await expect(page.locator('#cloudAuto')).not.toBeChecked();
   await page.locator('#cloudNow').click();
-  await expect(page.locator('#cloudLast')).toContainText('Last encrypted backup');
+  await expect(page.locator('#cloudLast')).toContainText('PassSphere-confirmed.passsphere');
+  await page.locator('#copyDriveLink').click();
+  expect(await page.evaluate(()=>window.copiedLink)).toBe('https://drive.google.com/file/d/receipt-1/view');
+  await page.locator('#lockBtn').click();await expect(page.locator('#cloudReceipt')).toBeHidden();
   expect(await page.evaluate(()=>[window.connections,window.uploads])).toEqual([1,1]);
 });
 
@@ -331,12 +334,12 @@ test('callback without an established Drive connection does not claim success',a
   await expect(page.locator('#cloudNow')).toBeDisabled();
 });
 
-test('vault uses contrasting black and white sections in both OS color modes',async({page})=>{
+test('vault retains the original adaptive light and dark palettes',async({page})=>{
   for(const colorScheme of ['dark','light']){
     await page.emulateMedia({colorScheme});await page.goto(base);
-    await expect(page.locator('header')).toHaveCSS('background-color','rgb(0, 0, 0)');
-    await expect(page.locator('#gate')).toHaveCSS('background-color','rgb(255, 255, 255)');
-    await expect(page.locator('#gate')).toHaveCSS('color','rgb(0, 0, 0)');
-    await expect(page.locator('#master')).toHaveCSS('background-color','rgb(255, 255, 255)');
+    const dark=colorScheme==='dark';
+    await expect(page.locator('header')).toHaveCSS('background-color',dark?'rgb(27, 30, 28)':'rgb(255, 255, 255)');
+    await expect(page.locator('#gate')).toHaveCSS('background-color',dark?'rgb(27, 30, 28)':'rgb(255, 255, 255)');
+    await expect(page.locator('#master')).toHaveCSS('background-color',dark?'rgb(17, 19, 18)':'rgb(245, 245, 243)');
   }
 });
