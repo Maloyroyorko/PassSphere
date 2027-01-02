@@ -69,3 +69,23 @@ test('capture responsive previews using actual bundled statistics',async({page})
    await page.screenshot({path:'test-results/landing-'+name+'.png',fullPage:true,animations:'disabled'});
  }
 });
+
+test('strict black and white palette across website and diagrams',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const black='rgb(0, 0, 0)',white='rgb(255, 255, 255)';
+  for(const path of ['', 'downloads/','security/','privacy/','terms/','docs/','about/']){
+    await page.goto(base+path);
+    await expect(page.locator('body')).toHaveCSS('background-color',white);
+    await expect(page.locator('.header')).toHaveCSS('background-color',black);
+    await expect(page.locator('.header')).toHaveCSS('color',white);
+    await expect(page.locator('footer')).toHaveCSS('background-color',white);
+    await expect(page.locator('footer')).toHaveCSS('color',black);
+    const offPalette=await page.evaluate(()=>{
+      const allowed=new Set(['rgb(0, 0, 0)','rgb(255, 255, 255)','rgba(0, 0, 0, 0)']);
+      return [...document.querySelectorAll('main, main h1, main h2, main p, main .diagram, main .diagram-node, main .diagram-node small, main .visual-download, main .button, main .notice, main .boundary, main .download-card, main .demo, main .privacy-band, main .visual-feature-section, main .visual-metrics')]
+       .filter(e=>e.getClientRects().length)
+       .flatMap(e=>['color','backgroundColor'].flatMap(prop=>allowed.has(getComputedStyle(e)[prop])?[]:[e.tagName+'.'+e.className+': '+prop+'='+getComputedStyle(e)[prop]]));
+    });
+    expect(offPalette).toEqual([]);
+  }
+});
