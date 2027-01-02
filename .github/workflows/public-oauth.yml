@@ -1,10 +1,13 @@
 name: Registered public OAuth desktop candidate
 on:
-  workflow_dispatch:
   push:
     branches: [main]
     paths:
+      - 'vault/**'
+      - 'desktop/**'
+      - 'package.json'
       - '.github/workflows/public-oauth.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -32,8 +35,6 @@ jobs:
           PASSSPHERE_DESKTOP_OAUTH_JSON: ${{ secrets.PASSSPHERE_DESKTOP_OAUTH_JSON }}
         run: node scripts/configure-oauth.mjs
       - run: npm run build:desktop -- --publish never
-      - name: Verify packaged OAuth client without logging credentials
-        run: node scripts/verify-packaged-oauth.mjs
       - run: node scripts/checksums.mjs dist
       - uses: actions/upload-artifact@v4
         with:

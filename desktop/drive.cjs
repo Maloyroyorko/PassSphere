@@ -27,7 +27,7 @@ async function authorize(c,openExternal){
     if(u.pathname!=='/oauth/callback'||u.origin!==new URL(redirect).origin||u.searchParams.getAll('state').length!==1||!equal(u.searchParams.get('state'),state))return reply(400,'Invalid callback.');
     const code=u.searchParams.get('code');
     if(u.searchParams.has('error')||u.searchParams.getAll('code').length!==1||!code||code.length>4096){reply(400,'Authorization cancelled. Return to PassSphere.');finish(Error('Authorization cancelled'));return;}
-    reply(200,'Authorization received. Close this tab and return to PassSphere.');finish(null,code);
+    reply(200,'Authorization response received. Return to PassSphere. The app will verify the connection; unlock your vault if needed.');finish(null,code);
   });
   server.requestTimeout=10000;server.headersTimeout=10000;
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});

@@ -9,6 +9,7 @@ const keyName='passsphere.v1.encrypted';
 const fields=['title','username','category','password','url','notes'];
 let session=null, stored=null, pending=null, epoch=0, busy=false, editing=null, last=0, failures=0, retryAfter=0, storageOk=true,bioRequest=null;
 let favoritesOnly=false,idleMinutes=2,cloudAuto=false,cloudQueued=null,cloudRunning=false,cloudHistoryOpen=false,cloudConsent=0;
+let cloudConnecting=false,cloudRefreshSerial=0,reopenCloudAfterConnect=false,cloudConnectMessage='';
 try{const n=Number(localStorage.getItem('passsphere.idle'));if([1,2,5,10].includes(n))idleMinutes=n;}catch{}
 const idleMs=()=>idleMinutes*60000;
 const attemptKey='passsphere.unlock-attempts.v1';
@@ -65,7 +66,8 @@ function gate(){
   $('confirmWrap').hidden=!!(stored||pending);$('confirm').required=!(stored||pending);
   $('unlockBtn').textContent=pending?'Verify & restore':stored?'Unlock vault':'Create vault';
   $('unlockBtn').disabled=!storageOk||busy;
-  $('cloudRestoreBtn').hidden=!cloudAvailable();
+  $('cloudRestoreBtn').hidden=!cloudAvailable();$('cloudRestoreBtn').disabled=cloudConnecting;
+  showDriveGateStatus();
 
   $('cancelRestoreBtn').hidden=!pending||busy;
   refreshBio();updateAttemptStatus();
@@ -117,16 +119,43 @@ $('attemptLimit').onchange=()=>{
   try{localStorage.setItem(limitKey,String(n));attemptLimit=n;touchIdle();notify('Failed-attempt threshold updated.');}
   catch{$('attemptLimit').value=String(attemptLimit);notify('Unable to save security settings.');}
 };
+function showDriveGateStatus(){
+  const status=$('driveGateStatus');
+  status.textContent=cloudAvailable()&&!session?cloudConnectMessage:'';
+  status.hidden=!status.textContent;
+}
+function disableCloudActions(){for(const id of ['cloudConnect','cloudNow','cloudDisconnect','cloudAuto'])$(id).disabled=true;}
+function renderConnecting(){
+  disableCloudActions();
+  $('cloudStatus').textContent='Connecting to Google… Finish authorization in Google, then return and unlock if needed.';
+  $('cloudConnect').textContent='Waiting for Google…';
+}
 async function refreshCloud(){
-  if(!cloudAvailable())return;
-  const ticket=epoch, consent=cloudConsent;
+  if(!cloudAvailable())return false;
+  const serial=++cloudRefreshSerial,ticket=epoch,consent=cloudConsent;
+  if(cloudConnecting){renderConnecting();return false;}
+  disableCloudActions();
+  $('cloudStatus').textContent='Checking Google Drive connection…';
   try{
     const result=await cloudRequest('status');
-    if(ticket!==epoch||consent!==cloudConsent)return;
-    const connected=!!result.connected&&typeof result.connection==='string'&&!!result.connection;if(!connected)pauseCloud();
+    if(serial!==cloudRefreshSerial||ticket!==epoch||consent!==cloudConsent||cloudConnecting)return null;
+    if(result?.ok!==true)throw Error('Status not available');
+    const connected=result.connected===true&&typeof result.connection==='string'&&!!result.connection;
+    if(!connected&&(cloudAuto||cloudQueued))pauseCloud();
     $('cloudStatus').textContent=connected?'Connected for this session':result.oauthMode==='custom'?'Developer setup needed — this build has no registered PassSphere OAuth client.':'Not connected — sign in to Google to authorize encrypted backups';
-    $('cloudConnect').textContent=result.oauthMode==='custom'?'Connect with developer OAuth JSON':'Continue with Google';$('oauthSetup').hidden=result.oauthMode!=='custom';$('cloudConnect').disabled=connected;$('cloudNow').disabled=!connected;$('cloudDisconnect').disabled=!connected;$('cloudAuto').checked=cloudAuto;$('cloudAuto').disabled=!connected;
-  }catch{$('cloudStatus').textContent='Drive unavailable';}
+    $('cloudConnect').textContent=result.oauthMode==='custom'?'Connect with developer OAuth JSON':'Continue with Google';
+    $('oauthSetup').hidden=result.oauthMode!=='custom';
+    $('cloudConnect').disabled=connected;$('cloudNow').disabled=!connected;$('cloudDisconnect').disabled=!connected;
+    $('cloudAuto').checked=cloudAuto;$('cloudAuto').disabled=!connected;
+    return connected;
+  }catch{
+    if(serial===cloudRefreshSerial&&ticket===epoch&&consent===cloudConsent&&!cloudConnecting){
+      if(cloudAuto||cloudQueued)pauseCloud();
+      $('cloudStatus').textContent='Unable to check Google Drive. Return to the panel or try connecting again.';
+      $('cloudConnect').textContent='Continue with Google';$('cloudConnect').disabled=false;
+    }
+    return false;
+  }
 }
 async function queueCloud(raw){
   cloudQueued={raw,consent:cloudConsent,ticket:epoch};
@@ -150,16 +179,26 @@ async function queueCloud(raw){
   }finally{cloudRunning=false;}
 }
 $('driveBtn').onclick=()=>{if(session&&!busy){clearForm();clearRotate();clearBio();clearPanels();$('cloudPanel').hidden=false;$('cloudAuto').disabled=true;void refreshCloud();}};
-$('closeCloud').onclick=clearPanels;
+$('closeCloud').onclick=()=>{reopenCloudAfterConnect=false;clearPanels();};
 $('cloudConnect').onclick=async()=>{
-  if(!session||busy)return;
-  pauseCloud();
-  const result=await cloudRequest('connect');
-  notify(result.ok?'Google Drive connected. Unlock to manage backups.':result.error||'Connection failed.');
-  await refreshCloud();
+  if(!session||busy||cloudConnecting)return;
+  pauseCloud();cloudConnecting=true;++cloudRefreshSerial;reopenCloudAfterConnect=true;
+  cloudConnectMessage='Google authorization in progress. Vault stays locked when you leave PassSphere.';
+  renderConnecting();showDriveGateStatus();notify('Complete Google authorization in the browser.');
+  let result;
+  try{result=await cloudRequest('connect');}
+  catch{result={ok:false,error:'Google authorization could not be completed.'};}
+  finally{cloudConnecting=false;$('cloudRestoreBtn').disabled=false;}
+  // The callback alone is not proof of a usable connection. Verify native status before showing success.
+  const connected=await refreshCloud();
+  cloudConnectMessage=connected===true?'Google Drive connected. Unlock your vault to manage encrypted backups.':result?.ok&&connected===null?'Google authorization returned. Unlock to check the connection.':result?.ok?'Google authorized the request, but the connection could not be confirmed. Check Google Drive backups.':result?.error||'Google authorization failed. Try again.';
+  if(session){
+    if(reopenCloudAfterConnect&&!$('cloudPanel').hidden)reopenCloudAfterConnect=false;
+    notify(connected===true?'Google Drive connected. Encrypted backups are ready.':cloudConnectMessage);
+  }else{showDriveGateStatus();notify('');}
 };
 $('cloudNow').onclick=async()=>{
-  if(!session||busy||!stored)return;
+  if(!session||busy||!stored||cloudConnecting)return;
   const ticket=epoch, consent=cloudConsent, snapshot=stored;
   const live=()=>session&&ticket===epoch&&consent===cloudConsent;
   try{
@@ -181,11 +220,11 @@ $('cloudAuto').onchange=()=>{
 };
 $('cloudDisconnect').onclick=async()=>{
   if(!session||!await confirmAction('Disconnect Google Drive? Existing encrypted snapshots will remain.'))return;
-  pauseCloud();
+  pauseCloud();cloudConnectMessage='';reopenCloudAfterConnect=false;
   const r=await cloudRequest('disconnect');notify(r.ok?'Google Drive disconnected.':r.error||'Disconnected locally; revoke account access in Google settings if needed.');await refreshCloud();
 };
 $('cloudRestoreBtn').onclick=async()=>{
-  if(session||busy||cloudHistoryOpen)return;
+  if(session||busy||cloudHistoryOpen||cloudConnecting)return;
   const ticket=++epoch;cloudHistoryOpen=true;notify('Connecting to Google Drive…');
   try{
     const status=await cloudRequest('status');
@@ -295,6 +334,9 @@ $('rotateForm').onsubmit=async e=>{
 };
 function showVault(){
   $('gate').hidden=true;$('workspace').hidden=false;$('status').textContent='Unlocked';touchIdle();refreshIdle();render();refreshBackup();refreshBio();
+  if(!cloudConnecting)cloudConnectMessage='';
+  showDriveGateStatus();
+  if(reopenCloudAfterConnect&&cloudAvailable()){reopenCloudAfterConnect=false;$('cloudPanel').hidden=false;void refreshCloud();}
 }
 async function write(raw,expected,ticket){
   if(!storageOk)throw Error('Storage unavailable');
@@ -461,6 +503,6 @@ setInterval(()=>{checkIdle();updateAttemptStatus();},250);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(session||busy)&&!window.PassSphereDesktop&&!window.PassSphereAndroid)lock();else checkIdle();});
 window.addEventListener('pagehide',()=>lock());
 window.addEventListener('storage',e=>{if(e.key===keyName||e.key===null){stored=read();lock('Vault changed in another window.');}});
-window.addEventListener('passsphere-resume',checkIdle);
+window.addEventListener('passsphere-resume',()=>{checkIdle();if(session&&!$('cloudPanel').hidden)void refreshCloud();else showDriveGateStatus();});
 window.addEventListener('passsphere-lock',()=>{if(session||busy)lock();});
 loadAttempts();gate();if(!storageOk)notify('Local secure storage is unavailable. Vault disabled.');

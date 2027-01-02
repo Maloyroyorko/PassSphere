@@ -276,3 +276,67 @@ test('failed attempt threshold is configurable only in the unlocked vault and pe
   await expect(page.locator('#status')).toHaveText('Unlocked');
   await page.locator('#settingsBtn').click();await expect(page.locator('#attemptLimit')).toHaveValue('3');
 });
+
+test('Drive authorization survives the required background lock and reopens only after unlock',async({page})=>{
+  await page.addInitScript(()=>{
+    let connected=false;window.uploads=0;window.connections=0;
+    window.PassSphereDesktop={
+      backupStatus:async()=>false,writeBackup:async()=> 'disabled',
+      driveRequest:async(action,payload,connection)=>{
+        if(action==='status')return {ok:true,connected,connection:connected?'synthetic-connection':null,oauthMode:'public'};
+        if(action==='connect'){window.connections++;return new Promise(resolve=>{window.finishOAuth=()=>{connected=true;resolve({ok:true});};});}
+        if(action==='upload'){window.uploads++;return {ok:connected&&connection==='synthetic-connection'&&typeof payload==='string'&&!payload.includes('synthetic-original-master-passphrase')};}
+        return {ok:false};
+      }
+    };
+  });
+  await page.goto(base);
+  await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#driveBtn').click();await expect(page.locator('#cloudConnect')).toBeEnabled();
+  await page.locator('#cloudConnect').click();
+  await expect(page.locator('#cloudStatus')).toContainText('Connecting to Google');
+  await expect(page.locator('#cloudConnect')).toBeDisabled();
+  await expect(page.locator('#cloudNow')).toBeDisabled();
+  await page.evaluate(()=>window.dispatchEvent(new Event('passsphere-lock')));
+  await expect(page.locator('#status')).toHaveText('Locked');
+  await expect(page.locator('#entries')).toBeEmpty();
+  await expect(page.locator('#driveGateStatus')).toContainText('authorization in progress');
+  await page.evaluate(()=>window.finishOAuth());
+  await expect(page.locator('#driveGateStatus')).toContainText('Google Drive connected');
+  await expect(page.locator('#cloudPanel')).toBeHidden();
+  await page.locator('#cloudNow').evaluate(b=>b.click());
+  expect(await page.evaluate(()=>window.uploads)).toBe(0);
+  await page.locator('#master').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#cloudPanel')).toBeVisible();
+  await expect(page.locator('#cloudStatus')).toHaveText('Connected for this session');
+  await expect(page.locator('#cloudNow')).toBeEnabled();
+  await expect(page.locator('#cloudAuto')).not.toBeChecked();
+  await page.locator('#cloudNow').click();
+  await expect(page.locator('#cloudLast')).toContainText('Last encrypted backup');
+  expect(await page.evaluate(()=>[window.connections,window.uploads])).toEqual([1,1]);
+});
+
+test('callback without an established Drive connection does not claim success',async({page})=>{
+  await page.addInitScript(()=>{
+    window.PassSphereDesktop={backupStatus:async()=>false,writeBackup:async()=> 'disabled',driveRequest:async action=>action==='connect'?{ok:true}:{ok:true,connected:false,connection:null,oauthMode:'public'}};
+  });
+  await page.goto(base);
+  await page.locator('#master').fill(old);await page.locator('#confirm').fill(old);await page.locator('#unlockBtn').click();
+  await expect(page.locator('#status')).toHaveText('Unlocked');
+  await page.locator('#driveBtn').click();await expect(page.locator('#cloudConnect')).toBeEnabled();
+  await page.locator('#cloudConnect').click();
+  await expect(page.locator('#notice')).toContainText('connection could not be confirmed');
+  await expect(page.locator('#cloudStatus')).toContainText('Not connected');
+  await expect(page.locator('#cloudNow')).toBeDisabled();
+});
+
+test('vault uses contrasting black and white sections in both OS color modes',async({page})=>{
+  for(const colorScheme of ['dark','light']){
+    await page.emulateMedia({colorScheme});await page.goto(base);
+    await expect(page.locator('header')).toHaveCSS('background-color','rgb(0, 0, 0)');
+    await expect(page.locator('#gate')).toHaveCSS('background-color','rgb(255, 255, 255)');
+    await expect(page.locator('#gate')).toHaveCSS('color','rgb(0, 0, 0)');
+    await expect(page.locator('#master')).toHaveCSS('background-color','rgb(255, 255, 255)');
+  }
+});

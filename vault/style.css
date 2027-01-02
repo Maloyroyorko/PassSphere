@@ -5,3 +5,31 @@
 
 select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit}
 .filterbar{display:flex;gap:12px;flex-wrap:wrap}.filterbar label{flex:1;min-width:115px;margin-bottom:8px}.summary{display:flex;justify-content:space-between;gap:8px;color:var(--sub);font-size:12px;margin:8px 0 12px}.entry-info{min-width:0}.entry .domain{font-size:11px;color:var(--sub)}.entry-actions button.star{font-size:17px;line-height:1}.entry-actions button[aria-pressed=true]{background:var(--soft)}.cloud-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.inlinecheck{display:flex;align-items:center;gap:8px}.inlinecheck input{width:auto!important;margin:0!important}#cloudHistory{border-top:1px solid var(--line);padding-top:16px;margin-top:16px}#cloudList button{overflow-wrap:anywhere;text-align:left}#cloudPanel{margin-bottom:20px}.content h1{letter-spacing:-.6px}.entry{min-height:74px}
+
+/* Deliberate black/white contrast, independent of the OS color preference. */
+:root{color-scheme:light;--bg:#fff;--panel:#fff;--ink:#000;--sub:#000;--line:#000;--accent:#000;--soft:#fff}
+body{background:#fff;color:#000}
+header,aside{color-scheme:dark;--bg:#000;--panel:#000;--ink:#fff;--sub:#fff;--line:#fff;--accent:#fff;--soft:#fff;background:#000;color:#fff}
+header{border-bottom:1px solid #fff}
+header .mark{background:#fff;color:#000}
+aside{border-color:#000}
+aside .nav{background:#000;color:#fff;border:1px solid #000;border-radius:2px}
+aside .nav:hover,aside .nav.selected{background:#fff;color:#000;border-color:#fff}
+aside .nav:focus-visible{outline-color:#fff}
+.gate,.editor,.entry,.empty,.pill,input:not([type=file]),textarea,select,button{border-radius:3px;box-shadow:none}
+.gate{border:1px solid #000;background:#fff}
+.gate .lockmark{background:#000;color:#fff}
+.primary{background:#000;color:#fff;border-color:#000}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+button:disabled{opacity:1;border-style:dashed;cursor:not-allowed}
+button:disabled:hover{transform:none}
+button:not(:disabled):hover{outline:1px solid currentColor;outline-offset:1px}
+.entry-actions button[aria-pressed=true]{background:#000;color:#fff}
+input::placeholder,textarea::placeholder{color:#000;opacity:1}
+#cloudPanel{color-scheme:dark;--bg:#000;--panel:#000;--ink:#fff;--sub:#fff;--line:#fff;--accent:#fff;--soft:#fff;background:#000;color:#fff;border:1px solid #000}
+#cloudPanel .primary{background:#fff;color:#000;border-color:#fff}
+#cloudPanel input[type=checkbox]{accent-color:#fff}
+#cloudStatus{border:1px solid #fff;padding:11px 12px;margin:0 0 15px;font-weight:600}
+.drive-gate-status{padding:10px 12px;border:1px solid #000;font-weight:650;font-size:13px;background:#000;color:#fff;margin:12px 0}
+#notice:not(:empty){border:1px solid #000;margin:14px auto;max-width:calc(100% - 32px);width:fit-content;background:#fff;color:#000}
+footer{color:#000;background:#fff}
