@@ -1,18 +1,18 @@
 # ◈ PassSphere
 
-**A local-first encrypted password manager for desktop, browsers and Android.**
+A local-first encrypted password manager for desktop, browsers and Android.
 
-Developed by **Maloy Roy Orko | Web Security Insights**.
+Developed by [Maloy Roy Orko](https://maloyroyorko.kesug.com/) and [Web Security Insights](https://www.websecurityinsights.my.id/).
 
 > Development prerelease (0.5.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## PassSphere website
 
-[Landing page, downloads, security, privacy and documentation](https://maloyroyorko.github.io/PassSphere/) — GitHub Pages deployment requires the repository's Pages source to be GitHub Actions. The site includes aggregate release download counts; active users are not tracked.
+[Landing page, downloads, security, privacy and documentation](https://maloyroyorko.github.io/PassSphere/) — Published through GitHub Pages. The site includes aggregate release download counts; active users are not tracked.
 
 ## Downloads — v0.5.0
 
-**Public OAuth registration is required before distributing a direct Google login build.** The current prerelease includes the integration code, but desktop downloads retain developer JSON configuration; Android requires the registered signing identity. Browser extensions still use encrypted manual transfer.
+Public OAuth registration is required before distributing a direct Google login build. The current prerelease includes the integration code, but desktop downloads retain developer JSON configuration; Android requires the registered signing identity. Browser extensions still use encrypted manual transfer.
 
 | Platform | Download |
 |---|---|
@@ -27,7 +27,7 @@ Developed by **Maloy Roy Orko | Web Security Insights**.
 
 [All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.5.0) · [Release notes](release-notes/v0.5.0.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53278639055) · [Prior SAST report](security/SAST-v0.4.2.md)
 
-**Development prerelease:** desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. All six required build jobs passed and release checksums were verified. Extended Windows/macOS runtime checks passed, but Android emulator instrumentation failed on API 30 and 35; physical-device, live Google Drive, production signing and independent assessment are not yet verified. See [owner validation](security/OWNER-VALIDATION.md).
+Development prerelease: desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. All six required build jobs passed and release checksums were verified. Extended Windows/macOS runtime checks passed, but Android emulator instrumentation failed on API 30 and 35; physical-device, live Google Drive, production signing and independent assessment are not yet verified. See [owner validation](security/OWNER-VALIDATION.md).
 
 ## What's new in 0.5.0
 
@@ -101,15 +101,15 @@ The debug APK is produced under `android/app/build/outputs/apk/debug/`. Keep And
 
 ## Google Drive backups
 
-**Google Drive is a backup destination, not the encryption provider.** PassSphere exports the same authenticated ciphertext stored locally; your passphrase and plaintext entries are never sent to Drive by this application.
+Google Drive is a backup destination, not the encryption provider. PassSphere exports the same authenticated ciphertext stored locally; your passphrase and plaintext entries are never sent to Drive by this application.
 
 1. Create a vault and add a few synthetic entries.
-2. On desktop, choose **Encrypted backup** to save a snapshot, or select **Auto backup: off** and choose a folder that Google Drive for desktop actually syncs. Automatic mode writes distinct encrypted snapshots after saved changes and never overwrites previous backups. Confirm that the Drive client syncs the files; periodically remove old versions yourself.
-3. On Android, choose **Encrypted backup** and select Google Drive if the installed document provider offers it. Otherwise save locally and upload the encrypted file using Drive.
+2. On desktop, choose Encrypted backup to save a snapshot, or select Auto backup: off and choose a folder that Google Drive for desktop actually syncs. Automatic mode writes distinct encrypted snapshots after saved changes and never overwrites previous backups. Confirm that the Drive client syncs the files; periodically remove old versions yourself.
+3. On Android, choose Encrypted backup and select Google Drive if the installed document provider offers it. Otherwise save locally and upload the encrypted file using Drive.
 4. In a browser, export the encrypted snapshot, then upload it with Google Drive. Use a browser download setting that asks where to save if you want to choose a synced folder.
-5. To restore, lock the vault, select **Restore encrypted backup**, choose the file, and enter that backup's master passphrase. If a local vault exists, replacement requires the current local master passphrase, the backup master passphrase, and explicit confirmation.
+5. To restore, lock the vault, select Restore encrypted backup, choose the file, and enter that backup's master passphrase. If a local vault exists, replacement requires the current local master passphrase, the backup master passphrase, and explicit confirmation.
 
-Desktop and Android support **Google Drive backups** for user-authorized encrypted snapshots through Google OAuth. Connect, back up now, enable automatic backup after saved changes, or disconnect. The locked screen provides Restore from Google Drive with the 100 newest accessible matching snapshots. Restoration always requires the original backup master passphrase, and replacing an existing vault additionally requires its current master passphrase and confirmation. The app never sends the passphrase or decrypted entries to Drive.
+Desktop and Android support Google Drive backups for user-authorized encrypted snapshots through Google OAuth. Connect, back up now, enable automatic backup after saved changes, or disconnect. The locked screen provides Restore from Google Drive with the 100 newest accessible matching snapshots. Restoration always requires the original backup master passphrase, and replacing an existing vault additionally requires its current master passphrase and confirmation. The app never sends the passphrase or decrypted entries to Drive.
 
 Desktop setup: registered distributions launch Google's consent screen directly. Unconfigured developer builds retain the JSON fallback. See [public OAuth setup](docs/PUBLIC-OAUTH.md).
 
@@ -152,5 +152,5 @@ The unit suite exercises encryption/decryption, wrong-passphrase rejection, modi
 
 ## Credits
 
-**Maloy Roy Orko | Web Security Insights**  
+Maloy Roy Orko | Web Security Insights  
 [GitHub](https://github.com/Maloyroyorko) · [Web Security Insights](https://www.websecurityinsights.my.id/)
