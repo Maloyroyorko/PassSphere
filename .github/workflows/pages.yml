@@ -33,6 +33,15 @@ jobs:
         run: node --test tests/site-metrics.test.mjs
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium
+      - name: Refresh public GitHub download statistics
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api --paginate --slurp 'repos/Maloyroyorko/PassSphere/releases?per_page=100' > "$RUNNER_TEMP/passsphere-releases.json"; then
+            node scripts/site-metrics.mjs "$RUNNER_TEMP/passsphere-releases.json" site/metrics.json || echo 'Download statistics unavailable; using the last dated snapshot.'
+          else
+            echo 'GitHub download statistics unavailable; using the last dated snapshot.'
+          fi
       - run: npx playwright test tests/landing.spec.mjs --browser=chromium
       - uses: actions/upload-artifact@v4
         if: always()
@@ -40,15 +49,6 @@ jobs:
           name: landing-visual-checks
           path: test-results/landing-*.png
           if-no-files-found: ignore
-      - name: Refresh public GitHub download statistics
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh api --paginate --slurp 'repos/Maloyroyorko/PassSphere/releases?per_page=100' > "$RUNNER_TEMP/passsphere-releases.json"; then
-            node scripts/site-metrics.mjs "$RUNNER_TEMP/passsphere-releases.json" site/metrics.json || echo 'Download statistics unavailable; using the untracked placeholder.'
-          else
-            echo 'GitHub download statistics unavailable; using the untracked placeholder.'
-          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

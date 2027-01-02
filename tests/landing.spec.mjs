@@ -32,8 +32,7 @@ test('homepage renders metrics with no user tracking and interactive cooldown pr
   await expect(page.locator('#delay-bars')).toContainText('1–2');
   await expect(page.locator('#delay-bars')).toContainText('15m');
   expect(errors).toEqual([]);
-  await page.emulateMedia({reducedMotion:'reduce'});
-  await page.screenshot({path:'test-results/landing-desktop.png',fullPage:true,animations:'disabled'});
+
 });
 test('mobile navigation and each independent page are responsive and accessible',async({page})=>{
   await page.setViewportSize({width:390,height:844});
@@ -49,11 +48,21 @@ test('mobile navigation and each independent page are responsive and accessible'
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
     await expect(page.getByRole('link',{name:'Maloy Roy Orko',exact:true}).last()).toHaveAttribute('href','https://www.websecurityinsights.my.id/maloy-roy-orko');
   }
-  await page.goto(base);await page.emulateMedia({reducedMotion:'reduce'});await page.screenshot({path:'test-results/landing-mobile.png',fullPage:true,animations:'disabled'});
+
 });
 test('missing download metrics remain unavailable, never showing false zero',async({page})=>{
  await page.route('**/metrics.json',r=>r.fulfill({status:503,body:'unavailable'}));
  await page.goto(base);
  await expect(page.locator('[data-metric-status]')).toContainText('temporarily unavailable');
  await expect(page.locator('[data-metric="total"]')).toHaveText('—');
+});
+
+test('capture responsive previews using actual bundled statistics',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ for(const [name,width,height] of [['desktop',1440,900],['mobile',390,844]]){
+   await page.setViewportSize({width,height});
+   await page.goto(base);
+   await expect(page.locator('[data-metric-status]')).not.toContainText('load when available');
+   await page.screenshot({path:'test-results/landing-'+name+'.png',fullPage:true,animations:'disabled'});
+ }
 });

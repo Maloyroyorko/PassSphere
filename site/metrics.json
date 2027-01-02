@@ -1,1 +1,8 @@
-{"updated": null, "total": null, "desktop": null, "android": null, "extensions": null, "activeUsers": null}
+{
+  "updated": "2027-01-02T11:55:18.798Z",
+  "total": 45,
+  "desktop": 21,
+  "android": 6,
+  "extensions": 18,
+  "activeUsers": null
+}
