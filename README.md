@@ -4,30 +4,36 @@ A local-first encrypted password manager for desktop, browsers and Android.
 
 Developed by [Maloy Roy Orko](https://maloyroyorko.kesug.com/) and [Web Security Insights](https://www.websecurityinsights.my.id/).
 
-> Development prerelease (0.5.0). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
+> Development prerelease (0.5.1). Use synthetic entries until the platform builds, lifecycle behavior, backups and security review have been independently verified. No signed installers or store releases are issued yet.
 
 ## PassSphere website
 
 [Landing page, downloads, security, privacy and documentation](https://maloyroyorko.github.io/PassSphere/) — Published through GitHub Pages. The site includes aggregate release download counts; active users are not tracked.
 
-## Downloads — v0.5.0
+## Downloads — v0.5.1
 
-Public OAuth registration is required before distributing a direct Google login build. The current prerelease includes the integration code, but desktop downloads retain developer JSON configuration; Android requires the registered signing identity. Browser extensions still use encrypted manual transfer.
+The v0.5.1 desktop installers include the registered Google OAuth client. Each user authorizes their own Google Drive. If Google authorization is restricted to test users, only those users can connect. Android needs a matching registered signing identity; browser extensions use encrypted manual transfer.
 
 | Platform | Download |
 |---|---|
-| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-Setup-0.5.0.exe) |
-| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-Android.apk) |
-| Chrome, Edge, Brave, Opera, Vivaldi | [Chromium extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-chromium.zip) |
-| Firefox | [Firefox extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-firefox.zip) |
-| Safari | [Xcode project (ZIP; signing required)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-Safari-Xcode.zip) |
-| macOS | [DMG](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-macOS.dmg) |
-| Linux | [AppImage](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/PassSphere-0.5.0-Linux.AppImage) |
-| Integrity verification | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.0/SHA256SUMS.txt) |
+| Windows | [Standalone EXE installer](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.1/PassSphere-Setup-0.5.1.exe) |
+| Android | [Single APK](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.1/PassSphere-0.5.1-Android.apk) |
+| Chrome, Edge, Brave, Opera, Vivaldi | [Chromium extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.1/PassSphere-0.5.1-chromium.zip) |
+| Firefox | [Firefox extension (ZIP)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.1/PassSphere-0.5.1-firefox.zip) |
+| Safari | [Xcode project (ZIP; signing required)](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.1/PassSphere-0.5.1-Safari-Xcode.zip) |
+| macOS | [DMG](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.1/PassSphere-0.5.1-macOS.dmg) |
+| Linux | [AppImage](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.1/PassSphere-0.5.1-Linux.AppImage) |
+| Integrity verification | [SHA-256 checksums](https://github.com/Maloyroyorko/PassSphere/releases/download/v0.5.1/SHA256SUMS.txt) |
 
-[All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.5.0) · [Release notes](release-notes/v0.5.0.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53278639055) · [Prior SAST report](security/SAST-v0.4.2.md)
+[All release assets](https://github.com/Maloyroyorko/PassSphere/releases/tag/v0.5.1) · [Release notes](release-notes/v0.5.1.md) · [Verified build](https://github.com/Maloyroyorko/PassSphere/actions/runs/53298807949) · [Prior SAST report](security/SAST-v0.4.2.md)
 
-Development prerelease: desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. All six required build jobs passed and release checksums were verified. Extended Windows/macOS runtime checks passed, but Android emulator instrumentation failed on API 30 and 35; physical-device, live Google Drive, production signing and independent assessment are not yet verified. See [owner validation](security/OWNER-VALIDATION.md).
+Development prerelease: desktop installers are unsigned; the APK is debug-signed. Browser packages require developer installation or platform signing. All six required build jobs, registered OAuth desktop builds and release checksums passed. Extended Windows/macOS runtime checks passed; Android emulator instrumentation and physical-device testing are not yet confirmed for this release. Live Google Drive retesting, production signing and independent assessment remain outstanding. See [owner validation](security/OWNER-VALIDATION.md).
+
+## What's new in 0.5.1
+
+- Clear Google authorization status, native session confirmation and panel recovery after unlocking; background and inactivity lock remain enabled.
+- Black header/sidebar and Google Drive panel, white workspace/forms, on desktop, Android and browser extensions.
+- Encrypted vault/backup format unchanged. [Release notes](release-notes/v0.5.1.md).
 
 ## What's new in 0.5.0
 
