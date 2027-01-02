@@ -95,6 +95,7 @@ async function registerBackup(){
         }finally{await file.close();}
         }
         const token=await drive.authorize(config,url=>shell.openExternal(url));
+        await drive.list(token); // Read-only Drive API check before reporting a usable connection.
         if(generation!==driveGeneration){await drive.revoke(token).catch(()=>{});return {ok:false,error:'Connection cancelled'};}
         driveToken=token;driveConnection=randomUUID();return {ok:true};
       }
@@ -115,7 +116,7 @@ async function registerBackup(){
         return {ok:true,raw};
       }
       return {ok:false,error:'Unsupported Drive action'};
-    }catch{if(action!=='connect'&&generation===driveGeneration){driveToken=null;driveConnection=null;driveFileIds.clear();driveGeneration++;}return {ok:false,error:'Drive operation failed; reconnect or try again later.'};}
+    }catch(err){if(action!=='connect'&&generation===driveGeneration){driveToken=null;driveConnection=null;driveFileIds.clear();driveGeneration++;}return {ok:false,error:err instanceof drive.DriveRequestError?err.message:'Drive operation failed; reconnect or try again later.'};}
     finally{driveBusy=false;}
   });
   ipcMain.handle('backup:write',async(e,raw)=>{

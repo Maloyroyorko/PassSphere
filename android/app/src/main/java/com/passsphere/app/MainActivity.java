@@ -89,7 +89,18 @@ public final class MainActivity extends Activity {
         if(r==null||r.getAccessToken()==null||r.getGrantedScopes()==null||!r.getGrantedScopes().contains(DriveApi.SCOPE)){
             driveFinish(id,driveResult(false,"Google Drive permission was not granted"));return;
         }
-        driveToken=r.getAccessToken();driveConnection=java.util.UUID.randomUUID().toString();driveFinish(id,driveResult(true,null));
+        String token=r.getAccessToken();int generation=driveGeneration;
+        new Thread(()->{
+            JSONObject response;
+            try{DriveApi.list(token);response=driveResult(true,null);}
+            catch(Exception e){response=driveResult(false,e instanceof DriveApi.DriveRequestException?e.getMessage():"Google Drive API check failed.");}
+            final JSONObject result=response;
+            runOnUiThread(()->{
+                if(generation!=driveGeneration||!id.equals(driveConnectId))return;
+                if(result.optBoolean("ok")){driveToken=token;driveConnection=java.util.UUID.randomUUID().toString();}
+                driveFinish(id,result);
+            });
+        }).start();
     }
     private void driveRequestOnUi(String id,String action,String payload,String connection){
         if("status".equals(action)){
@@ -135,7 +146,7 @@ public final class MainActivity extends Activity {
                 if("upload".equals(action))response.put("receipt",DriveApi.upload(token,payload));
                 else if("list".equals(action))response.put("files",DriveApi.list(token));
                 else response.put("raw",DriveApi.download(token,payload));
-            }catch(Exception e){response=driveResult(false,"Drive operation failed; reconnect or try again");}
+            }catch(Exception e){response=driveResult(false,e instanceof DriveApi.DriveRequestException?e.getMessage():"Drive operation failed; reconnect or try again");}
             final JSONObject result=response;
             runOnUiThread(()->{
                 if(generation!=driveGeneration){driveFinish(id,driveResult(false,"Disconnected"));return;}

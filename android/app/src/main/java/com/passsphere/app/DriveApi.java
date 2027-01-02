@@ -43,6 +43,10 @@ final class DriveApi {
     }
     static boolean encrypted(String raw){return canonical(raw)!=null;}
     static boolean validId(String id){return id!=null&&id.matches("[A-Za-z0-9_-]{1,256}");}
+    static final class DriveRequestException extends Exception {
+        DriveRequestException(int status){super("Drive request failed (HTTP "+status+"). "+
+            (status==400?"Google rejected the request.":status==401?"Reconnect Google Drive.":status==403?"Check Drive API enablement, OAuth permissions and quota.":status==429?"Drive rate limit reached; try again later.":"Try again later."));}
+    }
     private static String request(String url,String token,String type,byte[] body,int limit)throws Exception{
         HttpsURLConnection conn=(HttpsURLConnection)new URL(url).openConnection();
         conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(15000);conn.setReadTimeout(30000);
@@ -52,7 +56,7 @@ final class DriveApi {
                 conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setRequestProperty("Content-Type",type);conn.setFixedLengthStreamingMode(body.length);
                 try(OutputStream out=conn.getOutputStream()){out.write(body);}
             }
-            int status=conn.getResponseCode();if(status<200||status>=300)throw new IllegalStateException("Request failed");
+            int status=conn.getResponseCode();if(status<200||status>=300)throw new DriveRequestException(status);
             try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] chunk=new byte[8192];int count,total=0;
                 while((count=in.read(chunk))!=-1){total+=count;if(total>limit)throw new IllegalStateException("Response too large");out.write(chunk,0,count);}
@@ -64,7 +68,7 @@ final class DriveApi {
         String endpoint=Uri.parse(FILES).buildUpon()
             .appendQueryParameter("q","trashed = false and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='passsphere' and value='backups-v1' }")
             .appendQueryParameter("fields","files(id)").appendQueryParameter("pageSize","100")
-            .appendQueryParameter("orderBy","createdTime asc").build().toString();
+            .appendQueryParameter("orderBy","createdTime").build().toString();
         JSONArray folders=new JSONObject(request(endpoint,token,null,null,65536)).getJSONArray("files");
         if(folders.length()>0){
             String id=folders.getJSONObject(0).getString("id");

@@ -183,7 +183,7 @@ async function queueCloud(raw){
         clearDriveReceipt();$('cloudLast').textContent='Uploading encrypted backup…';
         const result=await cloudRequest('upload',snapshot.raw,status.connection);
         if(!live(snapshot))continue;
-        if(!recordDriveReceipt(result)){$('cloudLast').textContent='Backup upload could not be confirmed; vault remains saved locally.';pauseCloud();}
+        if(!recordDriveReceipt(result)){$('cloudLast').textContent=(result.error||'Backup upload could not be confirmed.')+' Vault remains saved locally.';pauseCloud();}
       }catch{if(live(snapshot)){pauseCloud();$('cloudLast').textContent='Backup failed; vault remains saved locally.';}}
     }
   }finally{cloudRunning=false;}
@@ -221,7 +221,7 @@ $('cloudNow').onclick=async()=>{
     const result=await cloudRequest('upload',snapshot,status.connection);
     if(!live())return;
     if(recordDriveReceipt(result))notify('Encrypted snapshot uploaded. Copy the Drive file link to verify.');
-    else{notify(result.error||'Upload could not be confirmed.');$('cloudLast').textContent='Backup upload could not be confirmed; vault remains saved locally.';}
+    else{notify(result.error||'Upload could not be confirmed.');$('cloudLast').textContent=(result.error||'Backup upload could not be confirmed.')+' Vault remains saved locally.';}
   }catch{if(live()){clearDriveReceipt();$('cloudLast').textContent='Backup upload could not be confirmed; vault remains saved locally.';notify('Encrypted backup failed.');}}
   finally{cloudManualUploading=false;if(session){void refreshCloud();if(cloudAuto&&cloudQueued)void queueCloud(cloudQueued.raw);}}
 };

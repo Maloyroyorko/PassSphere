@@ -57,14 +57,23 @@ async function upload(raw,token,request=fetch){
   const metadata=JSON.stringify({name,mimeType:'application/json',parents:[folder],appProperties:{passsphere:'vault-v1'}});
   const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+canonical+'\r\n--'+boundary+'--\r\n';
   const response=await request(UPLOAD,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});
-  if(!response.ok)throw Error('Drive upload failed');
+  if(!response.ok)throw await driveError(response,'upload');
   const result=JSON.parse(await bounded(response,65536));
   if(!validId(result.id)||result.name!==name||!Array.isArray(result.parents)||!result.parents.includes(folder)||String(result.size)!==String(Buffer.byteLength(canonical,'utf8')))throw Error('Drive did not confirm the uploaded file metadata');
   return {id:result.id,name:result.name};
 }
 const FILES='https://www.googleapis.com/drive/v3/files';
-async function bounded(response,limit){
-  if(!response.ok)throw Error('Drive request failed');
+class DriveRequestError extends Error {}
+async function driveError(response,stage){
+  const status=Number.isInteger(response.status)?response.status:0;
+  let reasons=[];
+  try{const data=JSON.parse(await bounded(response,65536,true));reasons=[...(Array.isArray(data.error?.errors)?data.error.errors:[]),...(Array.isArray(data.error?.details)?data.error.details:[])].map(e=>e?.reason);}catch{}
+  const disabled=reasons.includes('accessNotConfigured')||reasons.includes('SERVICE_DISABLED');
+  const detail=disabled?'Google Drive API is disabled in the OAuth project. Enable it in Google Cloud Console.':status===401?'Authorization expired; reconnect Google Drive.':status===403?'Google refused access. Check Drive API, OAuth permissions and project quota.':status===400?'Google rejected the request.':status===429?'Google Drive rate limit reached; try again later.':status>=500?'Google Drive temporarily unavailable; try again later.':'Drive request could not be completed.';
+  return new DriveRequestError('Drive '+stage+' failed (HTTP '+status+'). '+detail);
+}
+async function bounded(response,limit,allowError=false){
+  if(!response.ok&&!allowError)throw await driveError(response,'file request');
   if(!response.body)throw Error('Invalid response');
   const reader=response.body.getReader();let size=0;const chunks=[];
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit)throw Error('Drive response exceeds limit');chunks.push(Buffer.from(value));}}
@@ -75,8 +84,10 @@ const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(id);
 async function backupFolder(token,request=fetch){
   const headers={Authorization:'Bearer '+token};
   const u=new URL(FILES);
-  u.search=new URLSearchParams({q:"trashed = false and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='passsphere' and value='backups-v1' }",fields:'files(id)',pageSize:'100',orderBy:'createdTime asc'}).toString();
-  const data=JSON.parse(await bounded(await request(u.href,{headers,redirect:'error',signal:AbortSignal.timeout(20000)}),65536));
+  u.search=new URLSearchParams({q:"trashed = false and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='passsphere' and value='backups-v1' }",fields:'files(id)',pageSize:'100',orderBy:'createdTime'}).toString();
+  const response=await request(u.href,{headers,redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw await driveError(response,'backup folder lookup');
+  const data=JSON.parse(await bounded(response,65536));
   if(!Array.isArray(data.files))throw Error('Invalid folder response');
   if(data.files.length){if(!validId(data.files[0].id))throw Error('Invalid folder ID');return data.files[0].id;}
   const result=JSON.parse(await bounded(await request(FILES+'?fields=id',{method:'POST',headers:{...headers,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(20000),body:JSON.stringify({name:'PassSphere Backups',mimeType:'application/vnd.google-apps.folder',appProperties:{passsphere:'backups-v1'}})}),65536));
@@ -100,4 +111,4 @@ async function revoke(token,request=fetch){
   const response=await request('https://oauth2.googleapis.com/revoke',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
   return response.ok;
 }
-module.exports={credentials,authUrl,authorize,upload,list,download,revoke,backupFolder};
+module.exports={credentials,authUrl,authorize,upload,list,download,revoke,backupFolder,DriveRequestError};

@@ -58,7 +58,7 @@ test('Drive folder creation uses only application-owned metadata',async()=>{
  const {backupFolder}=createRequire(import.meta.url)('../desktop/drive.cjs');let count=0;
  assert.equal(await backupFolder('synthetic',async(url,options)=>{
    assert.equal(new URL(url).origin,'https://www.googleapis.com');count++;
-   if(count===1){assert(new URL(url).searchParams.get('q').includes("value='backups-v1'"));return new Response(JSON.stringify({files:[]}));}
+   if(count===1){assert(new URL(url).searchParams.get('q').includes("value='backups-v1'"));assert.equal(new URL(url).searchParams.get('orderBy'),'createdTime');return new Response(JSON.stringify({files:[]}));}
    assert.equal(options.method,'POST');assert.deepEqual(JSON.parse(options.body),{name:'PassSphere Backups',mimeType:'application/vnd.google-apps.folder',appProperties:{passsphere:'backups-v1'}});return new Response(JSON.stringify({id:'folder-2'}));
  }), 'folder-2');
  assert.equal(count,2);
@@ -86,5 +86,13 @@ test('Drive upload rejects a receipt with mismatched parent, name or size',async
      const meta=JSON.parse(options.body.match(/\r\n\r\n(\{[^\r\n]+\})\r\n--/)[1]);
      return new Response(JSON.stringify({id:'test',name:meta.name,parents:['folder-1'],size:String(Buffer.byteLength(raw)),...patch}));
    }),/metadata/);assert.equal(calls,2);
+ }
+});
+
+test('Drive errors expose only bounded fixed diagnostics, not Google response text',async()=>{
+ const {backupFolder,DriveRequestError}=createRequire(import.meta.url)('../desktop/drive.cjs');
+ for(const [status,reason,expected] of [[403,'SERVICE_DISABLED','API is disabled'],[400,'invalid','Google rejected'],[401,'authError','Authorization expired']]){
+  await assert.rejects(backupFolder('synthetic',async()=>new Response(JSON.stringify({error:{message:'PRIVATE-RESPONSE',details:[{reason}]}}),{status})),
+    e=>e instanceof DriveRequestError&&e.message.includes(expected)&&!e.message.includes('PRIVATE-RESPONSE'));
  }
 });
